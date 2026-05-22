@@ -1,0 +1,103 @@
+name: Build
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Optional tag to publish (e.g. v0.4.0). Leave blank to just build."
+        required: false
+
+defaults:
+  run:
+    working-directory: bevy
+
+env:
+  CARGO_TERM_COLOR: always
+  # Opt in early to Node 24 for JS-based actions ahead of the
+  # 2026-06-16 GitHub Actions default flip
+  # (https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/).
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  build:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            label: linux
+            bin: bevy_tetris
+            archive: bevy-tetris-linux.tar.gz
+          - os: windows-2022
+            label: windows
+            bin: bevy_tetris.exe
+            archive: bevy-tetris-windows.zip
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Linux dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.label }}
+          workspaces: bevy -> target
+
+      - name: Build release
+        run: cargo build --release
+
+      - name: Test
+        run: cargo test --all-targets
+
+      - name: Package (linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          mkdir -p dist/bevy-tetris/assets/fonts
+          cp target/release/${{ matrix.bin }} dist/bevy-tetris/
+          cp assets/fonts/*.ttf dist/bevy-tetris/assets/fonts/
+          tar -C dist -czf ${{ matrix.archive }} bevy-tetris
+
+      - name: Package (windows)
+        if: matrix.os == 'windows-2022'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist/bevy-tetris/assets/fonts -Force | Out-Null
+          Copy-Item target/release/${{ matrix.bin }} dist/bevy-tetris/
+          Copy-Item assets/fonts/*.ttf dist/bevy-tetris/assets/fonts/
+          Compress-Archive -Path dist/bevy-tetris -DestinationPath ${{ matrix.archive }} -Force
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bevy-tetris-${{ matrix.label }}
+          path: bevy/${{ matrix.archive }}
+
+  release:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.tag_name != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.event.inputs.tag_name }}
+          name: bevy-tetris ${{ github.event.inputs.tag_name }}
+          files: dist/*

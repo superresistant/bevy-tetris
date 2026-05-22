@@ -1,0 +1,45 @@
+[package]
+name = "bevy_tetris"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+members = [
+    ".",
+    "tetris_core",
+]
+
+[dependencies]
+
+bevy = { version = "0.18", default-features = false, features = [
+    "bevy_winit",
+    "bevy_render",
+    "bevy_sprite",
+    "bevy_ui",
+    "bevy_ui_render",
+    "bevy_text",
+    "bevy_asset",
+    "bevy_core_pipeline",
+    "bevy_log",
+    "bevy_state",
+    "serialize",
+    "keyboard",
+    "x11",
+    "wayland",
+] }
+rand = "0.9.1"
+bevy_pkv = { version = "0.15", default-features = false, features = ["redb"] }
+serde = { version = "1", features = ["derive"] }
+tetris_core = { path = "tetris_core" }
+
+[features]
+# Enable Bevy's dynamic linking feature for faster compile times.
+# Build with `--features dynamic` to use it.
+dynamic = ["bevy/dynamic_linking"]
+
+[profile.release]
+opt-level = "z"
+lto = false
+codegen-units = 8
+panic = "abort"
+strip = true
