@@ -9,6 +9,7 @@ use bevy::text::{Justify, TextColor, TextFont, TextLayout};
 use crate::game_config::{
     self, CELL_SIZE, GRID_WIDTH_CELLS, PieceType, VISIBLE_GRID_HEIGHT_CELLS, to_bevy_color,
 };
+use crate::game::Engine;
 use crate::net::{OpponentBoard, PendingGarbage, in_versus};
 use crate::setup::despawn_all;
 use crate::state::AppState;
@@ -165,15 +166,14 @@ fn spawn_opponent_view(
 /// One meter segment per pending garbage row, anchored to the board's
 /// bottom-left so the bar grows the way the garbage will.
 fn update_garbage_meter(
-    pending: Res<PendingGarbage>,
+    inbox: Res<PendingGarbage>,
+    engine: Res<Engine>,
     mut meter: Query<(&mut Sprite, &mut Transform, &mut Visibility), With<GarbageMeter>>,
 ) {
-    if !pending.is_changed() {
-        return;
-    }
+    let pending = inbox.0 + engine.pending_garbage();
     let board_w = GRID_WIDTH_CELLS as f32 * CELL_SIZE;
     let board_h = VISIBLE_GRID_HEIGHT_CELLS as f32 * CELL_SIZE;
-    let rows = pending.0.min(VISIBLE_GRID_HEIGHT_CELLS as u32);
+    let rows = pending.min(VISIBLE_GRID_HEIGHT_CELLS as u32);
     let height = rows as f32 * CELL_SIZE;
     for (mut sprite, mut transform, mut visibility) in meter.iter_mut() {
         if rows == 0 {

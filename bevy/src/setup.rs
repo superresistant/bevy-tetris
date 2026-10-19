@@ -1,15 +1,15 @@
 use crate::board::{LandedBlock, LandedBlockPool, Playfield, recycle_block_entity};
 use crate::effects::{MainCamera, TemporaryEffect};
+use crate::game::Engine;
 use crate::game_config::{
-    BACKGROUND_COLOR, BORDER_COLOR, CELL_SIZE, GRID_WIDTH_CELLS, GameSpeedSettings, KeyBindings,
+    BACKGROUND_COLOR, BORDER_COLOR, CELL_SIZE, GRID_WIDTH_CELLS, KeyBindings,
     VISIBLE_GRID_HEIGHT_CELLS, to_bevy_color,
 };
-use crate::movement::{CurrentGravityParameters, GravityTimer, LockDelayTimer};
 use crate::net::{NextQueueSeed, PendingGarbage};
-use crate::piece::{
-    ActivePiece, CanHold, GhostPiece, HeldPiece, PieceCell, PieceQueue, spawn_initial_piece,
-};
+use crate::piece::{ActivePiece, GhostPiece, HeldPiece, PieceCell, spawn_piece_entities};
 use crate::score::{LevelText, ScoreLevelUI, ScoreText};
+use tetris_core::engine::Game;
+use tetris_core::rng::entropy_seed;
 
 #[derive(Component)]
 pub struct InputHintText;
@@ -47,7 +47,7 @@ pub fn setup_game(
     let font: Handle<Font> = asset_server.load("fonts/FiraSans-Bold.ttf");
     let lines = [
         format!("{} : Soft drop", format_key(bindings.soft_drop)),
-        format!("{} / {} : Move    {} : Rotate", format_key(bindings.move_left), format_key(bindings.move_right), format_key(bindings.rotate)),
+        format!("{} / {} : Move    {} / {} / {} : Rotate CW / CCW / 180", format_key(bindings.move_left), format_key(bindings.move_right), format_key(bindings.rotate), format_key(bindings.rotate_ccw), format_key(bindings.rotate_180)),
         format!("{} : Hard drop    {} : Hold", format_key(bindings.hard_drop), format_key(bindings.hold)),
         format!("{} : Pause", format_key(bindings.pause)),
     ];
@@ -100,21 +100,13 @@ pub fn check_single_camera(q: Query<Entity, With<Camera2d>>) {
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn game_reset_and_setup(
     mut commands: Commands,
+    mut engine: ResMut<Engine>,
     mut playfield: ResMut<Playfield>,
-    mut piece_queue: ResMut<PieceQueue>,
     mut held_piece: ResMut<HeldPiece>,
-    mut can_hold: ResMut<CanHold>,
     mut score: ResMut<crate::score::Score>,
     mut level: ResMut<crate::score::Level>,
     mut lines_cleared: ResMut<crate::score::LinesCleared>,
     mut achievements: ResMut<crate::score::AchievementStats>,
-    // Tuple param: Bevy systems max out at 16 parameters.
-    gravity_resources: (
-        ResMut<GameSpeedSettings>,
-        ResMut<CurrentGravityParameters>,
-        ResMut<GravityTimer>,
-        ResMut<LockDelayTimer>,
-    ),
     mut queries: ParamSet<(
         Query<Entity, Or<(With<ActivePiece>, With<GhostPiece>, With<PieceCell>)>>,
         Query<Entity, Or<(With<crate::ui::NextPreviewPiece>, With<crate::ui::HoldPreviewPiece>)>>,
@@ -124,33 +116,17 @@ pub fn game_reset_and_setup(
     mut block_pool: ResMut<LandedBlockPool>,
     mut next_seed: ResMut<NextQueueSeed>,
     mut pending_garbage: ResMut<PendingGarbage>,
-    time: Res<Time>,
 ) {
-    let (
-        mut game_speed_settings,
-        mut current_gravity_params,
-        mut gravity_timer,
-        mut lock_delay_timer,
-    ) = gravity_resources;
-    playfield.reset();
     // Versus matches share a seed so both players face the same pieces;
-    // solo games keep the entropy-seeded default.
-    *piece_queue = match next_seed.0.take() {
-        Some(seed) => PieceQueue(tetris_core::piece_queue::PieceQueue::from_seed(seed)),
-        None => PieceQueue::default(),
-    };
+    // solo games use an entropy seed.
+    engine.0 = Game::new(next_seed.0.take().unwrap_or_else(entropy_seed));
+    playfield.reset();
     pending_garbage.0 = 0;
     *held_piece = HeldPiece::default();
-    *can_hold = CanHold::default();
     *score = crate::score::Score::default();
     *level = crate::score::Level::default();
     *lines_cleared = crate::score::LinesCleared::default();
     achievements.current_tetrises = 0;
-    achievements.last_piece_spawn_time = 0.0;
-    *game_speed_settings = GameSpeedSettings::default();
-    *current_gravity_params = CurrentGravityParameters::default();
-    *gravity_timer = GravityTimer::default();
-    lock_delay_timer.cancel();
 
     let mut to_despawn: Vec<Entity> = queries.p0().iter().collect();
     to_despawn.extend(queries.p3().iter());
@@ -161,7 +137,7 @@ pub fn game_reset_and_setup(
     for entity in queries.p2().iter().collect::<Vec<_>>() {
         recycle_block_entity(&mut commands, &mut block_pool, entity);
     }
-    spawn_initial_piece(commands, piece_queue, achievements, time);
+    spawn_piece_entities(&mut commands);
 }
 
 #[allow(clippy::type_complexity)]

@@ -13,8 +13,9 @@ use std::io::{self, Read, Write};
 
 /// Bump on any incompatible protocol change. Peers with mismatched
 /// versions refuse to start a match.
-/// History: 1 = initial; 2 = added keepalive `Ping`.
-pub const PROTOCOL_VERSION: u16 = 2;
+/// History: 1 = initial; 2 = added keepalive `Ping`; 3 = engine rules:
+/// `Active` is the SRS rotation-box origin, attacks up to 22 rows.
+pub const PROTOCOL_VERSION: u16 = 3;
 
 /// Number of cells in a full board snapshot (includes hidden rows).
 pub const BOARD_CELL_COUNT: usize = (GRID_WIDTH_CELLS * GRID_HEIGHT_CELLS) as usize;
@@ -30,7 +31,7 @@ pub enum WireMsg {
     Start { seed: u64 },
     /// Full own-board snapshot (`BOARD_CELL_COUNT` bytes, 0 = empty).
     Board { cells: Vec<u8> },
-    /// Own active piece: type discriminant, rotation state, anchor cell.
+    /// Own active piece: type discriminant, SRS rotation state, box origin.
     Active { piece: u8, rotation: u8, x: i8, y: i8 },
     /// Garbage lines sent to the opponent.
     Garbage { lines: u8 },
@@ -198,23 +199,11 @@ pub fn decode_frame(buf: &[u8]) -> Result<Option<(WireMsg, usize)>, ProtocolErro
     Ok(Some((msg, 2 + body_len)))
 }
 
-/// Classic versus garbage table: double = 1, triple = 2, tetris = 4.
-/// Garbage rules live here, next to the protocol, so both sides of the
-/// wire agree by construction.
-pub fn garbage_for_clear(lines: u32) -> u8 {
-    match lines {
-        2 => 1,
-        3 => 2,
-        l if l >= 4 => 4,
-        _ => 0,
-    }
-}
-
-/// Sanity bound applied to received garbage: a legitimate client never
-/// sends more than a tetris's worth in one message.
-pub const MAX_GARBAGE_PER_MESSAGE: u8 = 4;
+/// Sanity bound applied to received garbage: the largest legal attack
+/// (T-spin triple 6 + back-to-back 1 + combo 5 + perfect clear 10).
+pub const MAX_GARBAGE_PER_MESSAGE: u8 = 22;
 /// Cap on accumulated unapplied garbage; bounds hostile or buggy peers.
-pub const MAX_PENDING_GARBAGE: u32 = 20;
+pub const MAX_PENDING_GARBAGE: u32 = crate::engine::MAX_PENDING_GARBAGE;
 
 /// Blocking framed write.
 pub fn write_msg<W: Write>(writer: &mut W, msg: &WireMsg) -> io::Result<()> {
@@ -254,16 +243,6 @@ mod tests {
             WireMsg::RematchReady,
             WireMsg::Ping,
         ]
-    }
-
-    #[test]
-    fn garbage_table_matches_classic_rules() {
-        assert_eq!(garbage_for_clear(0), 0);
-        assert_eq!(garbage_for_clear(1), 0);
-        assert_eq!(garbage_for_clear(2), 1);
-        assert_eq!(garbage_for_clear(3), 2);
-        assert_eq!(garbage_for_clear(4), 4);
-        assert_eq!(garbage_for_clear(5), 4);
     }
 
     #[test]

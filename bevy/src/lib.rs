@@ -1,11 +1,11 @@
 pub mod board;
 pub mod effects;
 pub mod events;
+pub mod game;
 pub mod game_config;
 pub mod game_over;
 pub mod input;
 pub mod menu;
-pub mod movement;
 pub mod net;
 pub mod options_menu;
 pub mod pause;
@@ -24,18 +24,16 @@ use bevy::state::app::AppExtStates;
 use bevy::state::prelude::{OnEnter, OnTransition, in_state};
 use board::Playfield;
 use effects::EffectsPlugin;
-use events::SoftDropEvent;
-use game_config::GameSpeedSettings;
+use game::GamePlugin;
 use game_config::KeyBindings;
 use save::SaveFile;
 use game_over::GameOverPlugin;
-use input::{DasState, InputPlugin};
+use input::InputPlugin;
 use menu::MenuPlugin;
-use movement::MovementPlugin;
 use net::NetPlugin;
 use options_menu::OptionsMenuPlugin;
 use pause::PausePlugin;
-use piece::{CanHold, HeldPiece, PieceQueue, PiecePlugin};
+use piece::{HeldPiece, PiecePlugin};
 use score::{
     AchievementStats, HighScore, Level, LinesCleared, LinesClearedEvent, Score,
     update_achievement_records, update_high_score,
@@ -67,12 +65,8 @@ pub fn build_app(headless: bool) -> App {
     // explicitly panics with "plugin was already added in application".
     app.add_plugins(DefaultPlugins.set(window_plugin))
         .init_state::<AppState>()
-        .insert_resource(GameSpeedSettings::default())
-        .insert_resource(DasState::new(game_config::DAS_INITIAL_DELAY))
         .init_resource::<HeldPiece>()
-        .init_resource::<CanHold>()
         .init_resource::<Playfield>()
-        .init_resource::<PieceQueue>()
         .init_resource::<Score>()
         .init_resource::<Level>()
         .init_resource::<LinesCleared>();
@@ -91,17 +85,7 @@ pub fn build_app(headless: bool) -> App {
         })
         .insert_resource(save_file);
 
-    app.add_message::<SoftDropEvent>()
-        .add_message::<LinesClearedEvent>()
-        .add_message::<events::PieceMovedDownEvent>()
-        .add_message::<events::PieceCollisionEvent>()
-        .add_message::<events::LockPieceEvent>()
-        .add_message::<events::SpawnTrailEvent>()
-        .add_message::<events::MoveEvent>()
-        .add_message::<events::RotateEvent>()
-        .add_message::<events::HardDropEvent>()
-        .add_message::<events::HoldPieceEvent>()
-        .add_message::<events::SonicDropEvent>();
+    app.add_message::<LinesClearedEvent>();
 
     app.add_systems(
         Startup,
@@ -153,8 +137,7 @@ pub fn build_app(headless: bool) -> App {
         .add_systems(
             Update,
             (
-                score::update_score,
-                score::update_level,
+                score::track_clears.after(game::GameSystemSets::Step),
                 score::update_score_display,
                 score::update_level_display,
             )
@@ -163,7 +146,7 @@ pub fn build_app(headless: bool) -> App {
 
     app.add_plugins((
         InputPlugin,
-        MovementPlugin,
+        GamePlugin,
         PiecePlugin,
         EffectsPlugin,
         MenuPlugin,

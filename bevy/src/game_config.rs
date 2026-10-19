@@ -27,7 +27,12 @@ pub struct KeyBindings {
     pub move_left: KeyCode,
     pub move_right: KeyCode,
     pub soft_drop: KeyCode,
+    /// Rotate clockwise.
     pub rotate: KeyCode,
+    #[serde(default = "default_rotate_ccw_key")]
+    pub rotate_ccw: KeyCode,
+    #[serde(default = "default_rotate_180_key")]
+    pub rotate_180: KeyCode,
     pub hard_drop: KeyCode,
     pub hold: KeyCode,
     pub pause: KeyCode,
@@ -45,6 +50,14 @@ fn default_versus_key() -> KeyCode {
     KeyCode::KeyV
 }
 
+fn default_rotate_ccw_key() -> KeyCode {
+    KeyCode::KeyZ
+}
+
+fn default_rotate_180_key() -> KeyCode {
+    KeyCode::KeyA
+}
+
 impl Default for KeyBindings {
     fn default() -> Self {
         Self {
@@ -52,6 +65,8 @@ impl Default for KeyBindings {
             move_right: KeyCode::ArrowRight,
             soft_drop: KeyCode::ArrowDown,
             rotate: KeyCode::ArrowUp,
+            rotate_ccw: default_rotate_ccw_key(),
+            rotate_180: default_rotate_180_key(),
             hard_drop: KeyCode::Space,
             hold: KeyCode::KeyC,
             pause: KeyCode::KeyP,
@@ -60,39 +75,6 @@ impl Default for KeyBindings {
             restart: KeyCode::KeyR,
             options: KeyCode::KeyO,
             versus: default_versus_key(),
-        }
-    }
-}
-
-#[derive(Resource, Debug, Clone)]
-pub struct GravitySettings {
-    pub interval_seconds: f32,
-    pub steps_per_tick: u32,
-}
-
-impl Default for GravitySettings {
-    fn default() -> Self {
-        Self {
-            interval_seconds: BASE_GRAVITY_INTERVAL,
-            steps_per_tick: BASE_GRAVITY_STEPS,
-        }
-    }
-}
-
-#[derive(Resource, Debug)]
-pub struct GameSpeedSettings {
-    pub base_gravity: GravitySettings,
-    pub soft_drop_gravity: GravitySettings,
-}
-
-impl Default for GameSpeedSettings {
-    fn default() -> Self {
-        Self {
-            base_gravity: GravitySettings::default(),
-            soft_drop_gravity: GravitySettings {
-                interval_seconds: SOFT_DROP_SPEED_INTERVAL_FAST,
-                steps_per_tick: SOFT_DROP_STEPS_FAST,
-            },
         }
     }
 }

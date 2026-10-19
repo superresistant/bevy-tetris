@@ -420,9 +420,8 @@ pub enum NetPhase {
 #[derive(Resource, Debug, Default, Clone, Copy)]
 pub struct LastHostPort(pub Option<u16>);
 
-/// Garbage lines received but not yet inserted; drained by
-/// `piece::handle_piece_lock` when the current piece locks (own clears
-/// cancel pending garbage first -- the offset rule).
+/// Garbage lines received from the peer and not yet handed to the engine;
+/// `game::step_engine` moves them into the engine's queue every frame.
 #[derive(Resource, Debug, Default)]
 pub struct PendingGarbage(pub u32);
 
@@ -920,7 +919,7 @@ fn send_local_state(
 }
 
 /// Forwards garbage computed at lock time (after the offset rule) to the
-/// peer. The amount is decided in `piece::handle_piece_lock`.
+/// peer. The amount is decided by the engine (`GameEvent::Attack`).
 fn forward_outgoing_garbage(
     session: Res<NetSession>,
     mut outgoing: MessageReader<OutgoingGarbageEvent>,

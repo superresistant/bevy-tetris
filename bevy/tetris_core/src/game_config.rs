@@ -35,16 +35,7 @@ pub const PALETTE: [Color; 9] = [
 /// Palette slot used for versus-mode garbage rows.
 pub const GARBAGE_PALETTE_INDEX: u8 = 8;
 
-pub const BASE_GRAVITY_INTERVAL: f32 = 1.0;
-pub const BASE_GRAVITY_STEPS: u32 = 1;
-pub const SOFT_DROP_SPEED_INTERVAL_FAST: f32 = 0.016;
-pub const SOFT_DROP_STEPS_FAST: u32 = 5;
-pub const DAS_INITIAL_DELAY: f32 = 0.133;
-pub const DAS_REPEAT_INTERVAL: f32 = 0.010;
-
-pub const LOCK_DELAY_DURATION: f32 = 0.5;
-
-/// Variant order matches the `PALETTE` colour order and `PIECE_SHAPES` index.
+/// Variant order matches the `PALETTE` colour order.
 /// Do not reorder without updating both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
@@ -80,65 +71,15 @@ impl PieceType {
         })
     }
 
-    pub fn get_num_rotation_states(&self) -> u8 {
-        PIECE_SHAPES[*self as usize].len() as u8
-    }
-
     pub fn color(&self) -> Color {
         PALETTE[self.palette_index() as usize]
     }
 }
 
-/// All piece rotations, indexed by `PieceType::palette_index() - 1`.
-/// Sub-slice length equals `PieceType::get_num_rotation_states()`.
-pub const PIECE_SHAPES: [&[[(i32, i32); 4]]; 7] = [
-    // I
-    &[[(0, 0), (1, 0), (2, 0), (3, 0)], [(1, 0), (1, -1), (1, -2), (1, -3)]],
-    // J
-    &[
-        [(-1, 1), (-1, 0), (0, 0), (1, 0)],
-        [(0, 1), (1, 1), (0, 0), (0, -1)],
-        [(-1, 0), (0, 0), (1, 0), (1, -1)],
-        [(0, 1), (0, 0), (-1, -1), (0, -1)],
-    ],
-    // L
-    &[
-        [(1, 1), (-1, 0), (0, 0), (1, 0)],
-        [(0, 1), (0, 0), (0, -1), (1, -1)],
-        [(-1, 0), (0, 0), (1, 0), (-1, -1)],
-        [(-1, 1), (0, 1), (0, 0), (0, -1)],
-    ],
-    // O
-    &[[(0, 0), (1, 0), (0, 1), (1, 1)]],
-    // S
-    &[[(0, 1), (1, 1), (-1, 0), (0, 0)], [(-1, 1), (-1, 0), (0, 0), (0, -1)]],
-    // T
-    &[
-        [(0, 1), (-1, 0), (0, 0), (1, 0)],
-        [(0, 1), (0, 0), (1, 0), (0, -1)],
-        [(-1, 0), (0, 0), (1, 0), (0, -1)],
-        [(0, 1), (-1, 0), (0, 0), (0, -1)],
-    ],
-    // Z
-    &[[(-1, 1), (0, 1), (0, 0), (1, 0)], [(1, 1), (0, 0), (1, 0), (0, -1)]],
-];
-
-/// Returns the four cell offsets for `piece_type` at `rotation_state`.
+/// Box-local cells of `piece_type` in SRS rotation state `rotation_state`.
 pub fn get_piece_shape_coords(piece_type: PieceType, rotation_state: u8) -> [(i32, i32); 4] {
-    let table = PIECE_SHAPES[piece_type as usize];
-    table[(rotation_state % table.len() as u8) as usize]
+    crate::engine::shape(piece_type, rotation_state)
 }
-
-/// Starting anchor position for a new piece.
-///
-/// `y = VISIBLE_GRID_HEIGHT_CELLS - 2` places the anchor on the second-to-top
-/// visible row, so every spawn-rotation tetromino (max local_y = 1) lands
-/// with its topmost cell on the top visible row -- the classic Tetris look
-/// where the freshly spawned piece is fully inside the playfield at the
-/// top, instead of starting hidden in the buffer above and dripping into
-/// view over several gravity ticks. The two `HIDDEN_ROWS` above are still
-/// reserved for the stack to grow into before game-over fires.
-pub const SPAWN_POSITION_GRID: (i32, i32) = (GRID_WIDTH_CELLS / 2 - 1, VISIBLE_GRID_HEIGHT_CELLS - 2);
 
 pub fn grid_to_world(grid_x: i32, grid_y: i32) -> Vec2 {
     Vec2::new(

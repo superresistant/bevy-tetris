@@ -1,24 +1,25 @@
-use crate::game_config::{BASE_GRAVITY_INTERVAL, GameSpeedSettings};
+use crate::events::EngineEvent;
 use crate::save::SaveFile;
-use crate::movement::{CurrentGravityParameters, GravityTimer};
 use crate::state::GameMode;
 use bevy::prelude::*;
-use std::time::Duration;
+use tetris_core::engine::{GameEvent, TICKS_PER_SECOND};
 
-#[derive(Resource, Debug, Default)]
+/// Mirror of the engine's score state (see `game::sync_mirrors`).
+#[derive(Resource, Debug, Default, PartialEq)]
 pub struct Score {
     pub points: u32,
-    pub combo: u32,
-    pub last_clear_was_tetris: bool,
+    /// Running chain length minus one; `None` outside a chain.
+    pub combo: Option<u32>,
+    pub back_to_back: bool,
 }
 
-#[derive(Resource, Default)]
+#[derive(Resource, Default, PartialEq)]
 pub struct Level(pub u32);
 
 #[derive(Resource, Default)]
 pub struct HighScore(pub u32);
 
-#[derive(Resource, Default)]
+#[derive(Resource, Default, PartialEq)]
 pub struct LinesCleared(pub u32);
 
 /// Tracks additional achievement-style statistics across runs.
@@ -28,17 +29,14 @@ pub struct AchievementStats {
     pub highest_level: u32,
     /// Most tetrises cleared in a single run.
     pub most_tetrises: u32,
-    /// Fastest time to clear any line in seconds.
+    /// Fastest spawn-to-clear time of a line-clearing piece, in seconds
+    /// (engine ticks / 60 since the rules engine; wall-clock before).
     pub fastest_line_clear: Option<f32>,
     /// Tetrises cleared in the current run.
     pub current_tetrises: u32,
-    /// Time since the current piece spawned.
-    pub last_piece_spawn_time: f64,
 }
 
-// `clear_time` is the elapsed time since the piece that just locked was
-// spawned, computed at lock time so it isn't clobbered by the next piece's
-// spawn (which happens in the same frame inside `handle_piece_lock`).
+/// One line clear; `clear_time` is the clearing piece's spawn-to-lock time.
 #[derive(Message)]
 pub struct LinesClearedEvent {
     pub lines: u32,
@@ -53,70 +51,29 @@ pub struct LevelText;
 
 #[derive(Component)]
 pub struct ScoreLevelUI;
-pub fn update_score(
-    mut score: ResMut<Score>,
-    level: Res<Level>,
-    mut lines_cleared_events: MessageReader<LinesClearedEvent>,
+/// Turns engine clears into `LinesClearedEvent`s and achievement stats.
+pub fn track_clears(
+    mut engine_events: MessageReader<EngineEvent>,
+    mut lines_cleared_events: MessageWriter<LinesClearedEvent>,
     mut achievements: ResMut<AchievementStats>,
 ) {
-    // Points for 0..=4 lines cleared. Index 0 is the "combo broken" sentinel.
-    const LINE_POINTS: [u32; 5] = [0, 100, 300, 500, 800];
-    for event in lines_cleared_events.read() {
-        if event.lines == 0 {
-            score.combo = 0;
-            score.last_clear_was_tetris = false;
-            continue;
+    for EngineEvent(event) in engine_events.read() {
+        match event {
+            GameEvent::Cleared(info) if info.lines > 0 => {
+                let clear_time = info.piece_ticks as f32 / TICKS_PER_SECOND as f32;
+                lines_cleared_events.write(LinesClearedEvent { lines: info.lines, clear_time });
+                if info.lines >= 4 {
+                    achievements.current_tetrises += 1;
+                }
+                if achievements.fastest_line_clear.is_none_or(|t| clear_time < t) {
+                    achievements.fastest_line_clear = Some(clear_time);
+                }
+            }
+            GameEvent::LevelUp { level } => {
+                achievements.highest_level = achievements.highest_level.max(*level);
+            }
+            _ => {}
         }
-        score.combo += 1;
-        let mut points = LINE_POINTS.get(event.lines as usize).copied().unwrap_or(0);
-        // Back-to-back tetris bonus, then linear combo bonus.
-        if event.lines == 4 && score.last_clear_was_tetris {
-            points += 400;
-        }
-        points += (score.combo - 1) * 50;
-        score.points += points * (level.0 + 1);
-        score.last_clear_was_tetris = event.lines == 4;
-
-        if event.lines >= 4 {
-            achievements.current_tetrises += 1;
-        }
-        if achievements.fastest_line_clear.is_none_or(|t| event.clear_time < t) {
-            achievements.fastest_line_clear = Some(event.clear_time);
-        }
-    }
-}
-
-/// Level up every 10 lines cleared; speed gravity up by 0.05s per level
-/// down to a 0.1s floor. Soft-drop owns its own interval and is not touched.
-pub fn update_level(
-    mut level: ResMut<Level>,
-    mut lines_cleared: ResMut<LinesCleared>,
-    mut lines_cleared_events: MessageReader<LinesClearedEvent>,
-    mut game_speed_settings: ResMut<GameSpeedSettings>,
-    mut current_gravity_params: ResMut<CurrentGravityParameters>,
-    mut gravity_timer: ResMut<GravityTimer>,
-    mut achievements: ResMut<AchievementStats>,
-) {
-    let total: u32 = lines_cleared_events.read().map(|e| e.lines).sum();
-    lines_cleared.0 += total;
-
-    let new_level = lines_cleared.0 / 10;
-    if new_level <= level.0 {
-        return;
-    }
-    level.0 = new_level;
-    achievements.highest_level = achievements.highest_level.max(level.0);
-    println!("Leveled up to level: {}", level.0);
-
-    let new_interval = (BASE_GRAVITY_INTERVAL - level.0 as f32 * 0.05).max(0.1);
-    game_speed_settings.base_gravity.interval_seconds = new_interval;
-    // Only re-arm the live gravity timer when the player is not soft-dropping;
-    // the soft-drop system manages its own override.
-    if current_gravity_params.interval_seconds == game_speed_settings.base_gravity.interval_seconds
-    {
-        current_gravity_params.interval_seconds = new_interval;
-        gravity_timer.0.set_duration(Duration::from_secs_f32(new_interval));
-        gravity_timer.0.reset();
     }
 }
 
@@ -125,8 +82,8 @@ pub fn update_score_display(score: Res<Score>, mut query: Query<&mut Text, With<
         return;
     }
     for mut text in query.iter_mut() {
-        text.0 = if score.combo > 1 {
-            format!("Score: {} (Combo {}!)", score.points, score.combo)
+        text.0 = if let Some(combo @ 1..) = score.combo {
+            format!("Score: {} (Combo {combo}!)", score.points)
         } else {
             format!("Score: {}", score.points)
         };

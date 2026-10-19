@@ -35,15 +35,17 @@ The workspace has two crates:
 |   +-- main.rs         Thin binary entry point.
 |   +-- state.rs        `AppState` enum.
 |   +-- game_config.rs  Bevy-side config: window size, keybindings,
-|                       gravity tuning, PKV resource, color bridge.
+|                       color bridge.
 |   +-- events.rs       Inter-system ECS event types.
 |   +-- board.rs        Bevy `Playfield` resource wrapper, landed-block
 |                       entity pool.
-|   +-- input.rs        Keyboard input + DAS plugin.
-|   +-- movement.rs     Gravity, horizontal, rotation, collision, lock delay.
-|   +-- piece.rs        Active / ghost / held / queue components and systems,
-|                       piece lock, line clear, hold, trail, playfield render.
-|   +-- score.rs        Score, level, high score, achievement stats.
+|   +-- input.rs        Screen/state keys (pause, menu, start, rematch).
+|   +-- game.rs         Engine bridge: `Engine` resource, fixed 60 Hz
+|                       stepping from sampled keys, `EngineEvent`s, ECS
+|                       mirror sync.
+|   +-- piece.rs        Active / ghost piece entities, held mirror,
+|                       engine-event effects, playfield render.
+|   +-- score.rs        Score/level mirrors, high score, achievement stats.
 |   +-- effects.rs      Pooled particle effects, screen shake.
 |   +-- menu.rs         Main menu plugin.
 |   +-- options_menu.rs Rebindable-key options screen.
@@ -60,12 +62,13 @@ The workspace has two crates:
 |                       match lifecycle, garbage/rematch/forfeit handling.
 |   +-- versus_lobby.rs Host/join lobby screen (`AppState::VersusLobby`).
 |   +-- versus_ui.rs    In-game opponent mirror board + score.
-+-- tetris_core/        Pure-Rust crate (no Bevy). Holds playfield,
-                        7-bag piece queue (seedable), piece shapes,
-                        palette, and the versus wire protocol (`net`).
-                        Fast to compile; gets the unit tests.
-+-- tests/              Integration tests against `tetris_core` and the
-                        TCP transport (`net_transport.rs`, loopback).
++-- tetris_core/        Pure-Rust crate (no Bevy). Holds the rules engine
+                        (`engine`), playfield, 7-bag queue, SplitMix64
+                        `rng`, palette, versus wire protocol (`net`).
+                        `tests/replay_seed.json`: pinned replay for ports.
++-- tests/              Integration tests: `tetris_core`, TCP transport
+                        (loopback), versus app, engine bridge replay
+                        (`engine_app.rs`).
 +-- assets/             Fonts only.
 ```
 
@@ -75,6 +78,18 @@ New gameplay events go in `events.rs`. New persistent state goes through
 module file (`menu.rs`, `pause.rs`, `game_over.rs`, etc).
 
 ## Conventions
+
+- Game rules live only in `tetris_core::engine` (`Game::step(InputFrame)`
+  at 60 Hz: SRS + 180 kicks, lock delay 30 ticks / 15 resets, T-spin
+  3-corner, guideline scoring, B2B, combo, perfect clear, garbage offset,
+  DAS 8 / ARR 1). It must stay deterministic: no wall clock, no `rand`,
+  same seed + inputs = same game. Bevy samples keys, steps it
+  (`game::step_engine`), draws it, and reacts to `EngineEvent`s.
+  `Playfield`, `Score`, `Level`, `LinesCleared`, `HeldPiece` and the
+  `ActivePiece` entity are mirrors, written only when values change.
+- Any intended rule change regenerates the pinned replay
+  (`cargo test -p tetris_core --test replay -- --ignored regenerate`) and
+  says so in the commit; an unintended diff there is a regression.
 
 - Each screen/feature is a Bevy `Plugin`. Plugins are added in `lib.rs` once,
   near the end of `build_app`.
@@ -101,11 +116,12 @@ module file (`menu.rs`, `pause.rs`, `game_over.rs`, etc).
   version-gated handshake, keepalive pings + idle timeout in the
   transport). `GameMode` (Solo/Versus, in `state.rs`) gates behaviour
   inside shared states; versus-only systems use the `net::in_versus` run
-  condition. Received garbage accumulates in `net::PendingGarbage`
-  (capped) and is inserted by `piece::handle_piece_lock` between lock and
-  next spawn; own clears cancel pending garbage first (offset rule) and
-  the remainder ships via `OutgoingGarbageEvent`. Match seeds travel via
-  `net::NextQueueSeed` and are consumed by `setup::game_reset_and_setup`.
+  condition. Received garbage lands in the `net::PendingGarbage` inbox
+  (capped) and `step_engine` hands it to the engine, which offsets it
+  with own clears and inserts the rest on the next non-clearing lock;
+  engine `Attack` events ship via `OutgoingGarbageEvent`. Match seeds
+  travel via `net::NextQueueSeed` and seed `Game::new` in
+  `setup::game_reset_and_setup`.
 - Net bridge messages (`NetConnected`/`WireIn`/`NetDisconnected`) carry a
   session generation id; handlers must ignore messages whose id is not the
   current `NetSession`'s, or stale events can kill a re-created session.

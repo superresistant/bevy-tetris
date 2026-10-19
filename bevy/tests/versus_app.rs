@@ -19,7 +19,7 @@ use bevy_tetris::score::{Level, LinesClearedEvent, Score};
 use bevy_tetris::state::{AppState, GameMode};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
-use tetris_core::net::{MAX_PENDING_GARBAGE, PROTOCOL_VERSION, WireMsg};
+use tetris_core::net::{MAX_GARBAGE_PER_MESSAGE, MAX_PENDING_GARBAGE, PROTOCOL_VERSION, WireMsg};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -143,12 +143,12 @@ fn host_app_full_match_lifecycle() {
     pump_until(&mut app, "garbage applied", |app| {
         app.world().resource::<PendingGarbage>().0 == 3
     });
-    peer.send(WireMsg::Garbage { lines: 200 }); // hostile: clamped to 4
+    peer.send(WireMsg::Garbage { lines: 200 }); // hostile: clamped per message
     pump_until(&mut app, "garbage clamped", |app| {
-        app.world().resource::<PendingGarbage>().0 == 7
+        app.world().resource::<PendingGarbage>().0 == 3 + MAX_GARBAGE_PER_MESSAGE as u32
     });
-    for _ in 0..20 {
-        peer.send(WireMsg::Garbage { lines: 4 });
+    for _ in 0..3 {
+        peer.send(WireMsg::Garbage { lines: MAX_GARBAGE_PER_MESSAGE });
     }
     pump_until(&mut app, "garbage capped", |app| {
         app.world().resource::<PendingGarbage>().0 == MAX_PENDING_GARBAGE

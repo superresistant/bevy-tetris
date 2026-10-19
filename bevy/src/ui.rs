@@ -5,7 +5,8 @@ use crate::game_config::{
     self, CELL_SIZE, GRID_WIDTH_CELLS, PieceType, VISIBLE_GRID_HEIGHT_CELLS, cell_sprite,
     to_bevy_color,
 };
-use crate::piece::{HeldPiece, PieceQueue};
+use crate::game::Engine;
+use crate::piece::HeldPiece;
 use crate::state::AppState;
 
 #[derive(Component)]
@@ -33,12 +34,8 @@ fn spawn_preview_piece<T: Component>(
 ) {
     let color = to_bevy_color(piece_type.color());
     let shape = game_config::get_piece_shape_coords(piece_type, 0);
-    // PIECE_SHAPES rotation 0 is not uniformly centered around the origin:
-    // the I tetromino sits at cells x = 0..3 while every other piece is
-    // roughly centered on x = 0. Rendering them all with the same anchor
-    // makes the I preview look shifted right (and clip off the window when
-    // used in the NEXT queue). Recenter on the piece's bounding box so
-    // every preview lines up around `world_pos`.
+    // Shapes are rotation-box local, so recenter on the bounding box to
+    // line every preview up around `world_pos`.
     let mut min_x = i32::MAX;
     let mut max_x = i32::MIN;
     let mut min_y = i32::MAX;
@@ -52,7 +49,7 @@ fn spawn_preview_piece<T: Component>(
     let cx = (min_x + max_x) as f32 * 0.5;
     let cy = (min_y + max_y) as f32 * 0.5;
     commands
-        .spawn((Transform::from_translation(world_pos), marker))
+        .spawn((Transform::from_translation(world_pos), Visibility::default(), marker))
         .with_children(|parent| {
             for &(x, y) in &shape {
                 parent.spawn((
@@ -69,7 +66,7 @@ fn spawn_preview_piece<T: Component>(
 
 pub fn update_piece_previews(
     mut commands: Commands,
-    piece_queue: Res<PieceQueue>,
+    engine: Res<Engine>,
     held_piece: Res<HeldPiece>,
     next_query: Query<Entity, With<NextPreviewPiece>>,
     hold_query: Query<Entity, With<HoldPreviewPiece>>,
@@ -92,12 +89,12 @@ pub fn update_piece_previews(
         spawn_preview_piece(&mut commands, piece_type, pos, HoldPreviewPiece);
     }
 
-    for (idx, piece_type) in piece_queue.queue.iter().rev().take(3).enumerate() {
+    for (idx, piece_type) in engine.upcoming().take(3).enumerate() {
         let pos = Vec3::new(
             board_w / 2.0 + lateral_offset,
             top_y - idx as f32 * 3.0 * CELL_SIZE,
             1.0,
         );
-        spawn_preview_piece(&mut commands, *piece_type, pos, NextPreviewPiece);
+        spawn_preview_piece(&mut commands, piece_type, pos, NextPreviewPiece);
     }
 }
