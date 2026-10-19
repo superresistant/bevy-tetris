@@ -1,12 +1,8 @@
 use bevy::prelude::*;
-use bevy_pkv::PkvStore;
 use serde::{Deserialize, Serialize};
 use tetris_core::color::Color as CoreColor;
 
 pub use tetris_core::game_config::*;
-
-#[derive(Resource)]
-pub struct PkvResource(pub PkvStore);
 
 pub const WINDOW_WIDTH: f32 = 800.0;
 pub const WINDOW_HEIGHT: f32 = 800.0;
@@ -65,32 +61,6 @@ impl Default for KeyBindings {
             options: KeyCode::KeyO,
             versus: default_versus_key(),
         }
-    }
-}
-
-/// PKV keys. Renaming any of these silently invalidates saved user data.
-pub mod pkv_keys {
-    pub const KEY_BINDINGS: &str = "key_bindings";
-    pub const HIGH_SCORE: &str = "high_score";
-    pub const HIGHEST_LEVEL: &str = "highest_level";
-    pub const MOST_TETRISES: &str = "most_tetrises";
-    pub const FASTEST_LINE_CLEAR: &str = "fastest_line_clear";
-}
-
-/// Read a PKV value, returning `T::default()` when the key is missing.
-pub fn pkv_get<T: serde::de::DeserializeOwned + Default>(pkv: &mut PkvResource, key: &str) -> T {
-    pkv.0.get(key).unwrap_or_default()
-}
-
-/// Read an optional PKV value (`None` when the key is missing).
-pub fn pkv_get_opt<T: serde::de::DeserializeOwned>(pkv: &mut PkvResource, key: &str) -> Option<T> {
-    pkv.0.get(key).ok()
-}
-
-/// Write a PKV value, logging failures rather than propagating them.
-pub fn pkv_set<T: serde::Serialize>(pkv: &mut PkvResource, key: &str, value: &T) {
-    if let Err(err) = pkv.0.set(key, value) {
-        error!("Failed to save {}: {}", key, err);
     }
 }
 

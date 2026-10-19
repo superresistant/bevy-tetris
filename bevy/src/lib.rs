@@ -10,6 +10,7 @@ pub mod net;
 pub mod options_menu;
 pub mod pause;
 pub mod piece;
+pub mod save;
 pub mod score;
 pub mod setup;
 pub mod state;
@@ -19,14 +20,14 @@ pub mod versus_lobby;
 pub mod versus_ui;
 
 use bevy::prelude::*;
-use bevy_pkv::PkvStore;
 use bevy::state::app::AppExtStates;
 use bevy::state::prelude::{OnEnter, OnTransition, in_state};
 use board::Playfield;
 use effects::EffectsPlugin;
 use events::SoftDropEvent;
 use game_config::GameSpeedSettings;
-use game_config::{KeyBindings, PkvResource, pkv_get, pkv_get_opt, pkv_keys, pkv_set};
+use game_config::KeyBindings;
+use save::SaveFile;
 use game_over::GameOverPlugin;
 use input::{DasState, InputPlugin};
 use menu::MenuPlugin;
@@ -73,14 +74,22 @@ pub fn build_app(headless: bool) -> App {
         .init_resource::<Playfield>()
         .init_resource::<PieceQueue>()
         .init_resource::<Score>()
-        .init_resource::<HighScore>()
-        // Placeholder until `setup_config` loads the persisted bindings:
-        // the initial `OnEnter(MainMenu)` reads `KeyBindings` before
-        // Startup commands have applied.
-        .init_resource::<KeyBindings>()
         .init_resource::<Level>()
-        .init_resource::<LinesCleared>()
-        .init_resource::<AchievementStats>();
+        .init_resource::<LinesCleared>();
+
+    // Persisted data is loaded synchronously so even the initial
+    // `OnEnter(MainMenu)` sees the real bindings and high score.
+    let save_file = SaveFile::default_location();
+    let saved = save_file.load();
+    app.insert_resource(saved.key_bindings)
+        .insert_resource(HighScore(saved.high_score))
+        .insert_resource(AchievementStats {
+            highest_level: saved.highest_level,
+            most_tetrises: saved.most_tetrises,
+            fastest_line_clear: saved.fastest_line_clear,
+            ..Default::default()
+        })
+        .insert_resource(save_file);
 
     app.add_message::<SoftDropEvent>()
         .add_message::<LinesClearedEvent>()
@@ -97,7 +106,6 @@ pub fn build_app(headless: bool) -> App {
     app.add_systems(
         Startup,
         (
-            setup_config,
             setup::setup_game,
             setup::check_single_camera,
         )
@@ -171,77 +179,9 @@ pub fn build_app(headless: bool) -> App {
     app
 }
 
-/// Held for the whole process lifetime by the first ("primary") instance.
-static INSTANCE_LOCK: std::sync::OnceLock<std::fs::File> = std::sync::OnceLock::new();
-
-/// `bevy_pkv`'s redb backend allows a single open handle per database and
-/// panics (`DatabaseAlreadyOpen`) otherwise -- and the release profile uses
-/// `panic = "abort"`, so the panic cannot be caught. Instead, instances
-/// race for an exclusive lock on a sentinel file next to the store and the
-/// winner keeps it locked until exit. Atomic (no probe-then-open window)
-/// and independent of redb's internal locking.
-fn acquire_primary_instance_lock() -> bool {
-    // Same dir bevy_pkv uses: ProjectDirs("", org, app).data_dir().
-    let Some(dirs) = directories::ProjectDirs::from("", "bevy_tetris", "config") else {
-        return true; // no home dir: nothing to share, behave as primary
-    };
-    let dir = dirs.data_dir();
-    if std::fs::create_dir_all(dir).is_err() {
-        return true;
-    }
-    let Ok(file) = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(dir.join("instance.lock"))
-    else {
-        return true;
-    };
-    match file.try_lock() {
-        Ok(()) => {
-            // Keep the lock until the process exits (flock releases on
-            // process death, so crashes cannot leave a stale lock).
-            let _ = INSTANCE_LOCK.set(file);
-            true
-        }
-        Err(_) => false,
-    }
-}
-
-fn setup_config(mut commands: Commands) {
-    // A second instance on the same machine (e.g. local versus testing)
-    // falls back to a throwaway per-process store: that instance simply
-    // does not share persistence.
-    let store = if acquire_primary_instance_lock() {
-        PkvStore::new("bevy_tetris", "config")
-    } else {
-        let dir =
-            std::env::temp_dir().join(format!("bevy_tetris_instance_{}", std::process::id()));
-        warn!(
-            "primary config store is in use (another instance running?); \
-             using throwaway store in {}",
-            dir.display()
-        );
-        PkvStore::new_in_dir(dir)
-    };
-    let mut pkv = PkvResource(store);
-    let bindings: KeyBindings = pkv_get(&mut pkv, pkv_keys::KEY_BINDINGS);
-    let high_score = HighScore(pkv_get(&mut pkv, pkv_keys::HIGH_SCORE));
-    let achievements = AchievementStats {
-        highest_level: pkv_get(&mut pkv, pkv_keys::HIGHEST_LEVEL),
-        most_tetrises: pkv_get(&mut pkv, pkv_keys::MOST_TETRISES),
-        fastest_line_clear: pkv_get_opt(&mut pkv, pkv_keys::FASTEST_LINE_CLEAR),
-        ..Default::default()
-    };
-    commands.insert_resource(pkv);
-    commands.insert_resource(bindings);
-    commands.insert_resource(high_score);
-    commands.insert_resource(achievements);
-}
-
-fn persist_keybindings(mut pkv: ResMut<PkvResource>, bindings: Res<KeyBindings>) {
-    if bindings.is_changed() {
-        pkv_set(&mut pkv, pkv_keys::KEY_BINDINGS, &*bindings);
+fn persist_keybindings(save: Res<SaveFile>, bindings: Res<KeyBindings>) {
+    if bindings.is_changed() && !bindings.is_added() {
+        let bindings = bindings.clone();
+        save.update(|data| data.key_bindings = bindings);
     }
 }

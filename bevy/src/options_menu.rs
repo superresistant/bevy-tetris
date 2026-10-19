@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use bevy::state::prelude::{NextState, OnEnter, OnExit, in_state};
 
-use crate::game_config::{KeyBindings, PkvResource, pkv_keys, pkv_set};
+use crate::game_config::KeyBindings;
 use crate::setup::despawn_all;
 use crate::state::AppState;
 use crate::ui_styles::*;
@@ -119,7 +119,6 @@ pub fn options_menu_input(
     mut state: ResMut<OptionsMenuState>,
     keyboard_input: Res<ButtonInput<KeyCode>>,
     mut bindings: ResMut<KeyBindings>,
-    mut pkv: ResMut<PkvResource>,
     mut next_state: ResMut<NextState<AppState>>,
     mut query: Query<(&BindingText, &mut TextColor)>,
 ) {
@@ -131,7 +130,6 @@ pub fn options_menu_input(
     if state.awaiting {
         if let Some(key) = keyboard_input.get_just_pressed().next().copied() {
             BindingAction(state.selected).set_key(&mut bindings, key);
-            pkv_set(&mut pkv, pkv_keys::KEY_BINDINGS, &*bindings);
             state.awaiting = false;
         }
     } else {

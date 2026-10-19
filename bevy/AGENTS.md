@@ -19,13 +19,7 @@ or conventions, update this file in the same change.
   reserved for observer events.
 - `bevy::state::prelude::*` for the `AppState` machine (no separate
   `bevy_state` crate).
-- `bevy_pkv` 0.15 (redb backend) for persisting keybindings, high score,
-  and achievement stats. This dep blocks upgrading to Bevy 0.19 until
-  `bevy_pkv` ships a 0.19-compatible release.
-- `directories` 6 (same version `bevy_pkv` uses) to locate the data dir
-  for the single-instance lock sentinel; a second running instance falls
-  back to a throwaway store instead of panicking (`panic = "abort"` in
-  release makes the bevy_pkv panic fatal).
+- `serde_json` + `directories` 6 for the save file (see Persistence).
 - `rand` 0.9, `glam` 0.30 (must match Bevy's transitive glam version).
 - Online versus uses plain `std::net` TCP + threads; `socket2` only for
   `SO_REUSEADDR` on the host listener (re-hosting vs TIME_WAIT).
@@ -59,7 +53,8 @@ The workspace has two crates:
 |   +-- setup.rs        One-time scene setup + game reset/teardown
 |                       + `InputHintText` marker.
 |   +-- ui.rs           Next/hold preview rendering.
-|   +-- ui_styles.rs    Shared text styles, UI colours, layout thresholds.
+|   +-- ui_styles.rs    Shared text styles and UI colours.
+|   +-- save.rs         JSON save file: key bindings + solo records.
 |   +-- net.rs          Online versus: TCP transport threads (`transport`
 |                       submodule, Bevy-free) + `NetPlugin` ECS bridge,
 |                       match lifecycle, garbage/rematch/forfeit handling.
@@ -76,7 +71,7 @@ The workspace has two crates:
 
 When adding code, place it in the module whose responsibility it matches.
 New gameplay events go in `events.rs`. New persistent state goes through
-`game_config.rs` (PKV load/save). New screens are plugins under their own
+`save.rs` (`SaveData`). New screens are plugins under their own
 module file (`menu.rs`, `pause.rs`, `game_over.rs`, etc).
 
 ## Conventions
@@ -135,13 +130,11 @@ Build prerequisites on Linux: `libasound2-dev`, `libudev-dev`,
 
 ## Persistence
 
-`bevy_pkv` writes to the platform-standard config dir under
-`bevy_tetris/config`. Load and save helpers live in `game_config.rs`.
-Resources currently persisted:
-
-- `KeyBindings` (auto-saves on change in `persist_keybindings`).
-- `HighScore`, `highest_level`, `most_tetrises`, `fastest_line_clear`
-  (saved on transition out of `Playing` and into `GameOver` or `MainMenu`).
-
-If you add a persisted field, follow the same load-on-startup,
-save-on-transition pattern; do not save on every frame.
+`src/save.rs`: one JSON file at `<config dir>/bevy_tetris/save.json`
+(`~/.config/bevy_tetris/save.json` on Linux) with key bindings and solo
+records. Loaded synchronously in `build_app`. Every write is
+`SaveFile::update`: re-read, modify, atomic rename, so concurrent instances
+merge records (`max`/`min`) instead of clobbering. A corrupt file is moved
+to `save.json.corrupt`, never overwritten. Saved on rebind and on leaving
+`Playing`; never per frame. New fields need `#[serde(default)]` semantics
+(the struct has `#[serde(default)]`) so old files keep loading.

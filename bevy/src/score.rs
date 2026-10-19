@@ -1,6 +1,5 @@
-use crate::game_config::{
-    BASE_GRAVITY_INTERVAL, GameSpeedSettings, PkvResource, pkv_get, pkv_get_opt, pkv_keys, pkv_set,
-};
+use crate::game_config::{BASE_GRAVITY_INTERVAL, GameSpeedSettings};
+use crate::save::SaveFile;
 use crate::movement::{CurrentGravityParameters, GravityTimer};
 use crate::state::GameMode;
 use bevy::prelude::*;
@@ -154,7 +153,7 @@ pub fn hide_score_level_ui(mut q: Query<&mut Visibility, With<ScoreLevelUI>>) {
 pub fn update_high_score(
     mut high_score: ResMut<HighScore>,
     score: Res<Score>,
-    mut pkv: ResMut<PkvResource>,
+    save: Res<SaveFile>,
     mode: Res<GameMode>,
 ) {
     // Versus scores are garbage-assisted; keep solo records clean.
@@ -163,31 +162,34 @@ pub fn update_high_score(
     }
     if score.points > high_score.0 {
         high_score.0 = score.points;
-        pkv_set(&mut pkv, pkv_keys::HIGH_SCORE, &high_score.0);
+        let points = high_score.0;
+        save.update(|data| data.high_score = data.high_score.max(points));
         info!("New high score: {}", high_score.0);
     }
 }
 
 pub fn update_achievement_records(
     mut achievements: ResMut<AchievementStats>,
-    mut pkv: ResMut<PkvResource>,
+    save: Res<SaveFile>,
     mode: Res<GameMode>,
 ) {
     if *mode == GameMode::Versus {
         achievements.current_tetrises = 0;
         return;
     }
-    if achievements.highest_level > pkv_get::<u32>(&mut pkv, pkv_keys::HIGHEST_LEVEL) {
-        pkv_set(&mut pkv, pkv_keys::HIGHEST_LEVEL, &achievements.highest_level);
-    }
-    if achievements.current_tetrises > pkv_get::<u32>(&mut pkv, pkv_keys::MOST_TETRISES) {
-        pkv_set(&mut pkv, pkv_keys::MOST_TETRISES, &achievements.current_tetrises);
-        achievements.most_tetrises = achievements.current_tetrises;
-    }
-    if let Some(time) = achievements.fastest_line_clear
-        && pkv_get_opt::<f32>(&mut pkv, pkv_keys::FASTEST_LINE_CLEAR).is_none_or(|old| time < old)
-    {
-        pkv_set(&mut pkv, pkv_keys::FASTEST_LINE_CLEAR, &time);
-    }
+    achievements.most_tetrises = achievements.most_tetrises.max(achievements.current_tetrises);
+    let (level, tetrises, fastest) = (
+        achievements.highest_level,
+        achievements.current_tetrises,
+        achievements.fastest_line_clear,
+    );
+    save.update(|data| {
+        data.highest_level = data.highest_level.max(level);
+        data.most_tetrises = data.most_tetrises.max(tetrises);
+        if let Some(time) = fastest {
+            data.fastest_line_clear =
+                Some(data.fastest_line_clear.map_or(time, |old| old.min(time)));
+        }
+    });
     achievements.current_tetrises = 0;
 }

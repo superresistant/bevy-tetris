@@ -73,24 +73,6 @@ pub fn blink_start_text(time: Res<Time>, mut query: Query<(&mut Visibility, &mut
     }
 }
 
-pub fn layout_for_aspect_ratio(
-    windows: Query<&Window>,
-    mut menu_query: Query<&mut Node, With<MainMenuUI>>,
-) {
-    if let (Ok(window), Ok(mut node)) = (windows.single(), menu_query.single_mut()) {
-        let aspect = window.width() / window.height();
-        if aspect > ASPECT_RATIO_THRESHOLD {
-            node.flex_direction = FlexDirection::Column;
-            node.width = Val::Percent(100.0);
-            node.height = Val::Percent(100.0);
-        } else {
-            node.flex_direction = FlexDirection::Row;
-            node.width = Val::Percent(90.0);
-            node.height = Val::Percent(90.0);
-        }
-    }
-}
-
 pub struct MenuPlugin;
 
 impl Plugin for MenuPlugin {
@@ -98,7 +80,7 @@ impl Plugin for MenuPlugin {
         app.add_systems(OnEnter(AppState::MainMenu), setup_main_menu)
             .add_systems(
                 Update,
-                (blink_start_text, layout_for_aspect_ratio).run_if(in_state(AppState::MainMenu)),
+                blink_start_text.run_if(in_state(AppState::MainMenu)),
             )
             .add_systems(OnExit(AppState::MainMenu), despawn_all::<MainMenuUI>);
     }
