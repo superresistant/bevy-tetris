@@ -19,8 +19,8 @@ fn style(
 ) -> (TextFont, TextColor) {
     (
         TextFont {
-            font: asset_server.load(font),
-            font_size: size,
+            font: asset_server.load(font).into(),
+            font_size: FontSize::Px(size),
             ..default()
         },
         TextColor(color),

@@ -38,12 +38,12 @@ fn setup_pause_overlay(mut commands: Commands, asset_server: Res<AssetServer>) {
             parent.spawn((
                 Text::new("PAUSED \u{2013} P to resume"),
                 TextFont {
-                    font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                    font_size: 48.0,
+                    font: asset_server.load("fonts/FiraSans-Bold.ttf").into(),
+                    font_size: FontSize::Px(48.0),
                     ..default()
                 },
                 TextColor(Color::WHITE),
-                TextLayout::new_with_justify(Justify::Center),
+                TextLayout::justify(Justify::Center),
             ));
         });
 }

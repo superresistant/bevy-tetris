@@ -411,12 +411,12 @@ fn spawn_line_clear_effects(
         (
             Text2d::new(label),
             TextFont {
-                font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                font_size: CELL_SIZE * 0.8,
+                font: asset_server.load("fonts/FiraSans-Bold.ttf").into(),
+                font_size: FontSize::Px(CELL_SIZE * 0.8),
                 ..default()
             },
             TextColor(Color::WHITE),
-            TextLayout::new_with_justify(Justify::Center),
+            TextLayout::justify(Justify::Center),
             Anchor::CENTER,
             Transform::from_xyz(pos.x, pos.y, 2.1),
             TemporaryEffect {

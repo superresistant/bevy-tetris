@@ -131,18 +131,18 @@ fn spawn_opponent_view(
     let font: Handle<Font> = asset_server.load("fonts/FiraSans-Bold.ttf");
     commands.spawn((
         Text2d::new("OPPONENT"),
-        TextFont { font: font.clone(), font_size: 18.0, ..default() },
+        TextFont { font: font.clone().into(), font_size: FontSize::Px(18.0), ..default() },
         TextColor(Color::WHITE),
-        TextLayout::new_with_justify(Justify::Center),
+        TextLayout::justify(Justify::Center),
         Anchor::CENTER,
         Transform::from_xyz(MIRROR_CENTER.x, MIRROR_CENTER.y + h / 2.0 + 18.0, 0.1),
         OpponentViewUI,
     ));
     commands.spawn((
         Text2d::new("Score: 0"),
-        TextFont { font, font_size: 14.0, ..default() },
+        TextFont { font: font.into(), font_size: FontSize::Px(14.0), ..default() },
         TextColor(Color::srgb(0.8, 0.8, 0.8)),
-        TextLayout::new_with_justify(Justify::Center),
+        TextLayout::justify(Justify::Center),
         Anchor::CENTER,
         Transform::from_xyz(MIRROR_CENTER.x, MIRROR_CENTER.y - h / 2.0 - 16.0, 0.1),
         OpponentScoreText,

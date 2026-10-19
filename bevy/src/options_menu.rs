@@ -72,7 +72,7 @@ pub fn setup_options_menu(
             align_items: AlignItems::Center,
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
-            row_gap: Val::Px(20.0),
+            row_gap: Val::Px(12.0),
             ..default()
         },
         OptionsMenuUI,
@@ -85,7 +85,7 @@ pub fn setup_options_menu(
                 flex_direction: FlexDirection::Column,
                 padding: UiRect::all(Val::Px(12.0)),
                 width: Val::Percent(40.0),
-                row_gap: Val::Px(8.0),
+                row_gap: Val::Px(4.0),
                 ..default()
             },
         )).with_children(|options_parent| {
@@ -98,7 +98,7 @@ pub fn setup_options_menu(
                     body_color,
                     Node {
                         width: Val::Percent(100.0),
-                        height: Val::Px(48.0),
+                        height: Val::Px(32.0),
                         justify_content: JustifyContent::SpaceBetween,
                         align_items: AlignItems::Center,
                         ..default()

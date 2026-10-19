@@ -105,9 +105,9 @@ fn setup_game_over(
         commands
             .spawn((
                 Text2d::new(text),
-                TextFont { font: font.clone(), font_size: size, ..default() },
+                TextFont { font: font.clone().into(), font_size: FontSize::Px(size), ..default() },
                 TextColor(color),
-                TextLayout::new_with_justify(Justify::Center),
+                TextLayout::justify(Justify::Center),
                 Anchor::CENTER,
                 Transform::from_xyz(0.0, y, 10.0),
                 GameOverUI,

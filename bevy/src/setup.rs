@@ -66,7 +66,7 @@ pub fn setup_game(
 fn spawn_hint_label(commands: &mut Commands, font: &Handle<Font>, text: &str, bottom: Val, top: Val) {
     commands.spawn((
         Text::new(text),
-        TextFont { font: font.clone(), font_size: HINT_FONT_SIZE, ..default() },
+        TextFont { font: font.clone().into(), font_size: FontSize::Px(HINT_FONT_SIZE), ..default() },
         TextColor(Color::WHITE),
         TextLayout { justify: Justify::Left, ..default() },
         Node { position_type: PositionType::Absolute, left: Val::Px(10.0), bottom, top, ..default() },
@@ -77,9 +77,9 @@ fn spawn_hint_label(commands: &mut Commands, font: &Handle<Font>, text: &str, bo
 fn spawn_score_label<M: Component>(commands: &mut Commands, font: &Handle<Font>, initial: &str, top_px: f32, marker: M) {
     commands.spawn((
         Text::new(initial),
-        TextFont { font: font.clone(), font_size: SCORE_FONT_SIZE, ..default() },
+        TextFont { font: font.clone().into(), font_size: FontSize::Px(SCORE_FONT_SIZE), ..default() },
         TextColor(Color::WHITE),
-        TextLayout::new_with_justify(Justify::Left),
+        TextLayout::justify(Justify::Left),
         Node { position_type: PositionType::Absolute, left: Val::Px(10.0), top: Val::Px(top_px), ..default() },
         Visibility::Hidden,
         marker,
