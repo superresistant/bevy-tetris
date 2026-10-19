@@ -479,7 +479,7 @@ pub fn render_playfield_system(
         }
     }
 
-    for (_coords, (entity, _color)) in existing_blocks.iter() {
+    for (entity, _color) in existing_blocks.values() {
         recycle_block_entity(&mut commands, &mut block_pool, *entity);
     }
 }

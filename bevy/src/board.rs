@@ -1,4 +1,4 @@
-use crate::effects::spawn_pooled;
+use crate::effects::{recycle_pooled, spawn_pooled};
 use bevy::prelude::*;
 use tetris_core::board as core;
 
@@ -30,8 +30,5 @@ pub fn recycle_block_entity(
     pool: &mut LandedBlockPool,
     entity: Entity,
 ) {
-    commands
-        .entity(entity)
-        .remove::<(LandedBlock, Sprite, Transform, Visibility)>();
-    pool.available.push(entity);
+    recycle_pooled::<LandedBlock>(commands, &mut pool.available, entity);
 }

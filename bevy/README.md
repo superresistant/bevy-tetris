@@ -1,6 +1,6 @@
 # Bevy Tetris
 
-Current implementation of Tetris in Rust 2024 on Bevy 0.18.
+Current implementation of Tetris in Rust 2024 on Bevy 0.20.
 
 ```bash
 cargo run

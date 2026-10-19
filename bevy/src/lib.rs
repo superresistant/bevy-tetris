@@ -61,7 +61,7 @@ pub fn build_app(headless: bool) -> App {
         ..default()
     };
 
-    // Bevy 0.18: `StatesPlugin` is part of `DefaultPlugins`; adding it
+    // Since Bevy 0.18: `StatesPlugin` is part of `DefaultPlugins`; adding it
     // explicitly panics with "plugin was already added in application".
     app.add_plugins(DefaultPlugins.set(window_plugin))
         .init_state::<AppState>()

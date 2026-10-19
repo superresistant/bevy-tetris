@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use tetris_core::engine::GameEvent;
 
-// Bevy 0.18: buffered events are `Message`s; `Event` is reserved for
+// Since Bevy 0.18: buffered events are `Message`s; `Event` is reserved for
 // observer events. Reader/Writer types follow the same rename.
 
 /// Everything the rules engine reported during a tick, in order.

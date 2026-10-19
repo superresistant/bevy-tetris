@@ -9,18 +9,24 @@ or conventions, update this file in the same change.
 
 ## Stack
 
-- Rust 2024 edition, stable toolchain (MSRV 1.89.0).
-- Bevy 0.18 (`default-features = false`, see `Cargo.toml` for the selected
+- Rust 2024 edition, stable toolchain (MSRV 1.97.1, required by Bevy 0.20).
+- Bevy 0.20 (`default-features = false`, see `Cargo.toml` for the selected
   feature set: `bevy_winit`, `bevy_render`, `bevy_sprite`, `bevy_ui`,
   `bevy_ui_render`, `bevy_text`, `bevy_asset`, `bevy_core_pipeline`,
   `bevy_log`, `bevy_state`, `serialize`, `keyboard`, `x11`, `wayland`).
-  Buffered events are `Message`s in 0.18 (`#[derive(Message)]`,
+  Buffered events are `Message`s since 0.18 (`#[derive(Message)]`,
   `MessageReader` / `MessageWriter`, `app.add_message::<_>()`); `Event` is
-  reserved for observer events.
+  reserved for observer events. Since 0.19: `TextFont { font:
+  handle.into(), font_size: FontSize::Px(x) }`, `TextLayout::justify`,
+  and `#[derive(Resource)]` also implements `Component`. Since 0.20 a
+  `Sprite` renders through required mesh/material components, so pooled
+  entities are hidden (`effects::recycle_pooled`), never stripped of
+  `Sprite`.
 - `bevy::state::prelude::*` for the `AppState` machine (no separate
   `bevy_state` crate).
 - `serde_json` + `directories` 6 for the save file (see Persistence).
-- `rand` 0.9, `glam` 0.30 (must match Bevy's transitive glam version).
+- `rand` 0.9 (frontend effects and seeds only), `glam` 0.33 in
+  `tetris_core` (must match Bevy's transitive glam version).
 - Online versus uses plain `std::net` TCP + threads; `socket2` only for
   `SO_REUSEADDR` on the host listener (re-hosting vs TIME_WAIT).
 
@@ -93,7 +99,7 @@ module file (`menu.rs`, `pause.rs`, `game_over.rs`, etc).
 
 - Each screen/feature is a Bevy `Plugin`. Plugins are added in `lib.rs` once,
   near the end of `build_app`.
-- ECS systems are grouped into `SystemSet`s (see `MovementSystemSets`,
+- ECS systems are grouped into `SystemSet`s (see `GameSystemSets`,
   `PieceSystemSets`, `OptionsMenuSystemSet`). Ordering is configured via
   `configure_sets` on the set, not on individual systems.
 - Gameplay systems are gated behind `run_if(in_state(AppState::Playing))`
@@ -103,7 +109,7 @@ module file (`menu.rs`, `pause.rs`, `game_over.rs`, etc).
 - Camera invariant: exactly one `Camera2d`. `setup::check_single_camera`
   asserts this in `Startup`. Do not spawn additional cameras.
 - Spawn entities as tuples of components, not bundles. Required components
-  (e.g. `Transform`, `Visibility`) are inserted automatically by Bevy 0.18.
+  (e.g. `Transform`, `Visibility`) are inserted automatically.
 - Pooled effects: temporary particles go through `spawn_pooled` /
   `TemporaryEffectPool`, landed-block sprites through `spawn_block_from_pool`
   / `LandedBlockPool`. Do not spawn ad-hoc throwaway entities; the recycler

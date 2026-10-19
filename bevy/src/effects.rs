@@ -47,14 +47,20 @@ pub fn spawn_pooled<B: Bundle>(
     bundle: B,
 ) -> Entity {
     if let Some(entity) = pool.pop() {
-        commands.entity(entity).insert(bundle);
+        commands.entity(entity).insert(Visibility::Visible).insert(bundle);
         entity
     } else {
         commands.spawn(bundle).id()
     }
 }
 
-
+/// Parks an entity in a pool: hidden, with its role marker removed. Since
+/// Bevy 0.20 a `Sprite` drags in mesh/material components, so stripping
+/// `Sprite` alone would leave the old quad rendered.
+pub fn recycle_pooled<M: Component>(commands: &mut Commands, pool: &mut Vec<Entity>, entity: Entity) {
+    commands.entity(entity).remove::<M>().insert(Visibility::Hidden);
+    pool.push(entity);
+}
 
 #[allow(clippy::type_complexity)]
 pub fn manage_temporary_effects_system(
@@ -118,12 +124,7 @@ pub fn manage_temporary_effects_system(
                 // despawn rather than recycle.
                 commands.entity(entity).despawn();
             } else {
-                commands.entity(entity).remove::<(
-                    TemporaryEffect,
-                    Sprite,
-                    Transform,
-                )>();
-                pool.available.push(entity);
+                recycle_pooled::<TemporaryEffect>(&mut commands, &mut pool.available, entity);
             }
         }
     }
