@@ -1,4 +1,4 @@
-use crate::game_config::{GRID_HEIGHT_CELLS, GRID_WIDTH_CELLS};
+use crate::game_config::{GARBAGE_PALETTE_INDEX, GRID_HEIGHT_CELLS, GRID_WIDTH_CELLS};
 
 #[derive(Debug, Clone)]
 pub struct Playfield {
@@ -42,6 +42,48 @@ impl Playfield {
             let idx = Self::idx(x, y);
             self.cells[idx] = Some(index);
         }
+    }
+
+    /// Flat byte snapshot of the board for network transfer.
+    /// `0` is an empty cell, anything else is a palette index.
+    pub fn snapshot(&self) -> Vec<u8> {
+        self.cells.iter().map(|c| c.unwrap_or(0)).collect()
+    }
+
+    /// Overwrites the board from a `snapshot`. Returns `false` (board
+    /// untouched) when the byte length does not match the cell count.
+    pub fn apply_snapshot(&mut self, data: &[u8]) -> bool {
+        if data.len() != self.cells.len() {
+            return false;
+        }
+        for (cell, &value) in self.cells.iter_mut().zip(data) {
+            *cell = if value == 0 { None } else { Some(value) };
+        }
+        true
+    }
+
+    /// Versus mode: shifts the whole stack up by `count` rows (rows pushed
+    /// past the top are lost) and fills the bottom `count` rows with garbage
+    /// blocks, leaving a hole at column `hole_x` in each inserted row.
+    pub fn insert_garbage_rows(&mut self, count: u32, hole_x: i32) {
+        if count == 0 {
+            return;
+        }
+        let width = GRID_WIDTH_CELLS as usize;
+        let height = GRID_HEIGHT_CELLS as usize;
+        let count = (count as usize).min(height);
+        let hole = hole_x.clamp(0, GRID_WIDTH_CELLS - 1) as usize;
+
+        // Row y = 0 is the bottom; higher indices are higher rows. Garbage
+        // enters at the bottom, everything else moves up.
+        let mut new_cells = Vec::with_capacity(width * height);
+        for _ in 0..count {
+            for x in 0..width {
+                new_cells.push(if x == hole { None } else { Some(GARBAGE_PALETTE_INDEX) });
+            }
+        }
+        new_cells.extend_from_slice(&self.cells[..width * (height - count)]);
+        self.cells = new_cells;
     }
 
     /// Removes fully-occupied rows, shifts rows above down, and returns

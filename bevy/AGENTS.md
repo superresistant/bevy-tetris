@@ -22,7 +22,13 @@ or conventions, update this file in the same change.
 - `bevy_pkv` 0.15 (redb backend) for persisting keybindings, high score,
   and achievement stats. This dep blocks upgrading to Bevy 0.19 until
   `bevy_pkv` ships a 0.19-compatible release.
+- `directories` 6 (same version `bevy_pkv` uses) to locate the data dir
+  for the single-instance lock sentinel; a second running instance falls
+  back to a throwaway store instead of panicking (`panic = "abort"` in
+  release makes the bevy_pkv panic fatal).
 - `rand` 0.9, `glam` 0.30 (must match Bevy's transitive glam version).
+- Online versus uses plain `std::net` TCP + threads; `socket2` only for
+  `SO_REUSEADDR` on the host listener (re-hosting vs TIME_WAIT).
 
 ## Workspace layout
 
@@ -48,15 +54,23 @@ The workspace has two crates:
 |   +-- menu.rs         Main menu plugin.
 |   +-- options_menu.rs Rebindable-key options screen.
 |   +-- pause.rs        Pause overlay plugin + `PausedOverlay` marker.
-|   +-- game_over.rs    Game-over overlay plugin + `GameOverUI` marker.
+|   +-- game_over.rs    Game-over overlay plugin + `GameOverUI` marker;
+|                       shows win/lose + rematch hints in versus.
 |   +-- setup.rs        One-time scene setup + game reset/teardown
 |                       + `InputHintText` marker.
 |   +-- ui.rs           Next/hold preview rendering.
 |   +-- ui_styles.rs    Shared text styles, UI colours, layout thresholds.
+|   +-- net.rs          Online versus: TCP transport threads (`transport`
+|                       submodule, Bevy-free) + `NetPlugin` ECS bridge,
+|                       match lifecycle, garbage/rematch/forfeit handling.
+|   +-- versus_lobby.rs Host/join lobby screen (`AppState::VersusLobby`).
+|   +-- versus_ui.rs    In-game opponent mirror board + score.
 +-- tetris_core/        Pure-Rust crate (no Bevy). Holds playfield,
-                        7-bag piece queue, piece shapes, palette.
+                        7-bag piece queue (seedable), piece shapes,
+                        palette, and the versus wire protocol (`net`).
                         Fast to compile; gets the unit tests.
-+-- tests/              Integration tests against `tetris_core`.
++-- tests/              Integration tests against `tetris_core` and the
+                        TCP transport (`net_transport.rs`, loopback).
 +-- assets/             Fonts only.
 ```
 
@@ -87,6 +101,22 @@ module file (`menu.rs`, `pause.rs`, `game_over.rs`, etc).
 - Colour bridge: `tetris_core` uses its own Bevy-free `Color` type. Convert
   to `bevy::Color` with `game_config::to_bevy_color`. Keep `tetris_core`
   Bevy-free.
+- Versus mode is mirror-board: each client simulates only its own board and
+  streams snapshots/garbage/top-out over TCP (`tetris_core::net` protocol,
+  version-gated handshake, keepalive pings + idle timeout in the
+  transport). `GameMode` (Solo/Versus, in `state.rs`) gates behaviour
+  inside shared states; versus-only systems use the `net::in_versus` run
+  condition. Received garbage accumulates in `net::PendingGarbage`
+  (capped) and is inserted by `piece::handle_piece_lock` between lock and
+  next spawn; own clears cancel pending garbage first (offset rule) and
+  the remainder ships via `OutgoingGarbageEvent`. Match seeds travel via
+  `net::NextQueueSeed` and are consumed by `setup::game_reset_and_setup`.
+- Net bridge messages (`NetConnected`/`WireIn`/`NetDisconnected`) carry a
+  session generation id; handlers must ignore messages whose id is not the
+  current `NetSession`'s, or stale events can kill a re-created session.
+- Versus matches do not write the solo high score or achievements.
+- CLI: `--host [port]` / `--join <addr>` auto-enter the versus lobby
+  (used by the two-instance smoke test).
 
 ## Build, test, lint
 

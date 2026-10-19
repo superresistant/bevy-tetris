@@ -39,6 +39,7 @@ const BINDINGS: &[(&str, Getter, Setter)] = &[
     ("Start Game",   |b| b.start,        |b, k| b.start = k),
     ("Restart Game", |b| b.restart,      |b, k| b.restart = k),
     ("Open Options", |b| b.options,      |b, k| b.options = k),
+    ("Versus Lobby", |b| b.versus,       |b, k| b.versus = k),
 ];
 
 impl BindingAction {

@@ -80,3 +80,65 @@ fn reset_clears_every_cell() {
         }
     }
 }
+
+#[test]
+fn snapshot_roundtrip_preserves_cells() {
+    let mut field = Playfield::default();
+    field.set_cell(0, 0, 1);
+    field.set_cell(9, 5, 7);
+    field.set_cell(4, 21, 3);
+    let snap = field.snapshot();
+    assert_eq!(snap.len(), tetris_core::net::BOARD_CELL_COUNT);
+
+    let mut other = Playfield::default();
+    assert!(other.apply_snapshot(&snap));
+    assert_eq!(other.cells, field.cells);
+
+    // Wrong length leaves the board untouched.
+    let before = other.cells.clone();
+    assert!(!other.apply_snapshot(&snap[1..]));
+    assert_eq!(other.cells, before);
+}
+
+#[test]
+fn garbage_rows_shift_stack_up_and_leave_a_hole() {
+    use tetris_core::game_config::GARBAGE_PALETTE_INDEX;
+    let mut field = Playfield::default();
+    field.set_cell(3, 0, 5); // existing block on the floor
+
+    field.insert_garbage_rows(2, 7);
+
+    // Existing block moved up by two rows.
+    assert!(field.is_cell_occupied(3, 2));
+    assert!(!field.is_cell_occupied(3, 0) || field.cells[Playfield::idx(3, 0)] == Some(GARBAGE_PALETTE_INDEX));
+    // Bottom two rows are garbage with a hole at x = 7.
+    for y in 0..2 {
+        for x in 0..GRID_WIDTH_CELLS {
+            let cell = field.cells[Playfield::idx(x, y)];
+            if x == 7 {
+                assert_eq!(cell, None, "hole expected at ({x}, {y})");
+            } else {
+                assert_eq!(cell, Some(GARBAGE_PALETTE_INDEX), "garbage expected at ({x}, {y})");
+            }
+        }
+    }
+}
+
+#[test]
+fn garbage_rows_drop_overflowing_top_rows() {
+    let mut field = Playfield::default();
+    // Fill the top row; inserting garbage must push it out of the board.
+    fill_row(&mut field, GRID_HEIGHT_CELLS - 1, 2);
+    field.insert_garbage_rows(1, 0);
+    for x in 0..GRID_WIDTH_CELLS {
+        assert_ne!(
+            field.cells[Playfield::idx(x, GRID_HEIGHT_CELLS - 1)],
+            Some(2),
+            "old top row should have been pushed out"
+        );
+    }
+    // Zero rows is a no-op.
+    let before = field.cells.clone();
+    field.insert_garbage_rows(0, 4);
+    assert_eq!(field.cells, before);
+}

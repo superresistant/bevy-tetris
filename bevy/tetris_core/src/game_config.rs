@@ -17,9 +17,10 @@ pub const BORDER_COLOR: Color = Color::srgb(0.3, 0.3, 0.4);
 /// Block palette indexed by `PieceType::palette_index`.
 ///
 /// Slot 0 is the empty/transparent slot, slots 1..=7 are tetrimino colours
-/// in the order I, J, L, O, S, T, Z. `PieceType::color` reads from this
-/// array so the palette is the single source of truth.
-pub const PALETTE: [Color; 8] = [
+/// in the order I, J, L, O, S, T, Z, slot 8 is the versus-mode garbage
+/// block. `PieceType::color` reads from this array so the palette is the
+/// single source of truth.
+pub const PALETTE: [Color; 9] = [
     Color::srgba(0.0, 0.0, 0.0, 0.0),
     Color::srgb(0.0, 1.0, 1.0), // I
     Color::srgb(0.0, 0.0, 1.0), // J
@@ -28,7 +29,11 @@ pub const PALETTE: [Color; 8] = [
     Color::srgb(0.0, 1.0, 0.0), // S
     Color::srgb(0.5, 0.0, 0.5), // T
     Color::srgb(1.0, 0.0, 0.0), // Z
+    Color::srgb(0.45, 0.45, 0.5), // garbage
 ];
+
+/// Palette slot used for versus-mode garbage rows.
+pub const GARBAGE_PALETTE_INDEX: u8 = 8;
 
 pub const BASE_GRAVITY_INTERVAL: f32 = 1.0;
 pub const BASE_GRAVITY_STEPS: u32 = 1;
@@ -58,6 +63,21 @@ impl PieceType {
     /// enum's discriminant (0..=6) is shifted to (1..=7).
     pub fn palette_index(&self) -> u8 {
         *self as u8 + 1
+    }
+
+    /// Inverse of the enum discriminant (0..=6). Used to decode pieces
+    /// received over the network.
+    pub fn from_index(index: u8) -> Option<PieceType> {
+        Some(match index {
+            0 => PieceType::I,
+            1 => PieceType::J,
+            2 => PieceType::L,
+            3 => PieceType::O,
+            4 => PieceType::S,
+            5 => PieceType::T,
+            6 => PieceType::Z,
+            _ => return None,
+        })
     }
 
     pub fn get_num_rotation_states(&self) -> u8 {

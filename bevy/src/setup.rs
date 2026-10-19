@@ -5,6 +5,7 @@ use crate::game_config::{
     VISIBLE_GRID_HEIGHT_CELLS, to_bevy_color,
 };
 use crate::movement::{CurrentGravityParameters, GravityTimer, LockDelayTimer};
+use crate::net::{NextQueueSeed, PendingGarbage};
 use crate::piece::{
     ActivePiece, CanHold, GhostPiece, HeldPiece, PieceCell, PieceQueue, spawn_initial_piece,
 };
@@ -86,7 +87,7 @@ fn spawn_score_label<M: Component>(commands: &mut Commands, font: &Handle<Font>,
     ));
 }
 
-fn format_key(key: KeyCode) -> String {
+pub fn format_key(key: KeyCode) -> String {
     let debug = format!("{key:?}");
     debug.strip_prefix("Key").or_else(|| debug.strip_prefix("Arrow")).unwrap_or(&debug).to_string()
 }
@@ -107,10 +108,13 @@ pub fn game_reset_and_setup(
     mut level: ResMut<crate::score::Level>,
     mut lines_cleared: ResMut<crate::score::LinesCleared>,
     mut achievements: ResMut<crate::score::AchievementStats>,
-    mut game_speed_settings: ResMut<GameSpeedSettings>,
-    mut current_gravity_params: ResMut<CurrentGravityParameters>,
-    mut gravity_timer: ResMut<GravityTimer>,
-    mut lock_delay_timer: ResMut<LockDelayTimer>,
+    // Tuple param: Bevy systems max out at 16 parameters.
+    gravity_resources: (
+        ResMut<GameSpeedSettings>,
+        ResMut<CurrentGravityParameters>,
+        ResMut<GravityTimer>,
+        ResMut<LockDelayTimer>,
+    ),
     mut queries: ParamSet<(
         Query<Entity, Or<(With<ActivePiece>, With<GhostPiece>, With<PieceCell>)>>,
         Query<Entity, Or<(With<crate::ui::NextPreviewPiece>, With<crate::ui::HoldPreviewPiece>)>>,
@@ -118,10 +122,24 @@ pub fn game_reset_and_setup(
         Query<Entity, With<TemporaryEffect>>,
     )>,
     mut block_pool: ResMut<LandedBlockPool>,
+    mut next_seed: ResMut<NextQueueSeed>,
+    mut pending_garbage: ResMut<PendingGarbage>,
     time: Res<Time>,
 ) {
+    let (
+        mut game_speed_settings,
+        mut current_gravity_params,
+        mut gravity_timer,
+        mut lock_delay_timer,
+    ) = gravity_resources;
     playfield.reset();
-    *piece_queue = PieceQueue::default();
+    // Versus matches share a seed so both players face the same pieces;
+    // solo games keep the entropy-seeded default.
+    *piece_queue = match next_seed.0.take() {
+        Some(seed) => PieceQueue(tetris_core::piece_queue::PieceQueue::from_seed(seed)),
+        None => PieceQueue::default(),
+    };
+    pending_garbage.0 = 0;
     *held_piece = HeldPiece::default();
     *can_hold = CanHold::default();
     *score = crate::score::Score::default();

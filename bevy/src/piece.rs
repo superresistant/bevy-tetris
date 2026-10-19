@@ -13,12 +13,13 @@ use crate::board::{
     LandedBlock, LandedBlockPool, Playfield, recycle_block_entity, spawn_block_from_pool,
 };
 use crate::effects::{TemporaryEffect, TemporaryEffectPool, spawn_pooled};
-use crate::events::{HoldPieceEvent, LockPieceEvent, SpawnTrailEvent};
+use crate::events::{HoldPieceEvent, LockPieceEvent, OutgoingGarbageEvent, SpawnTrailEvent};
 use crate::game_config::{
     self, CELL_SIZE, GHOST_PIECE_COLOR, GRID_WIDTH_CELLS, PieceType, SPAWN_POSITION_GRID,
     VISIBLE_GRID_HEIGHT_CELLS, cell_sprite, grid_to_world, to_bevy_color,
 };
 use crate::movement::{LockDelayTimer, MovementSystemSets, is_position_valid};
+use crate::net::PendingGarbage;
 use crate::score::{AchievementStats, LinesClearedEvent};
 use crate::state::AppState;
 
@@ -221,6 +222,8 @@ pub fn handle_piece_lock(
     mut next_state: ResMut<NextState<AppState>>,
     mut lines_cleared_events: MessageWriter<LinesClearedEvent>,
     mut achievements: ResMut<AchievementStats>,
+    mut pending_garbage: ResMut<PendingGarbage>,
+    mut outgoing_garbage: MessageWriter<OutgoingGarbageEvent>,
     time: Res<Time>,
 ) {
     if lock_event_reader.read().next().is_none() {
@@ -260,6 +263,23 @@ pub fn handle_piece_lock(
     commands.entity(piece_entity).despawn();
     if let Ok(ghost_entity) = ghost_piece_query.single() {
         commands.entity(ghost_entity).despawn();
+    }
+
+    // Versus garbage, offset rule: garbage earned by this clear first
+    // cancels pending incoming garbage; only the remainder is sent. What
+    // remains pending enters between the lock and the next spawn, so the
+    // spawn-validity check below also decides top-out by garbage.
+    let earned = tetris_core::net::garbage_for_clear(lines_cleared_count) as u32;
+    let cancelled = earned.min(pending_garbage.0);
+    pending_garbage.0 -= cancelled;
+    let outgoing = (earned - cancelled) as u8;
+    if outgoing > 0 {
+        outgoing_garbage.write(OutgoingGarbageEvent { lines: outgoing });
+    }
+    let incoming_garbage = std::mem::take(&mut pending_garbage.0);
+    if incoming_garbage > 0 {
+        let hole = rng().random_range(0..GRID_WIDTH_CELLS);
+        playfield.insert_garbage_rows(incoming_garbage, hole);
     }
 
     let spawn_pos = IVec2::new(SPAWN_POSITION_GRID.0, SPAWN_POSITION_GRID.1);

@@ -29,8 +29,12 @@ bevy = { version = "0.18", default-features = false, features = [
 ] }
 rand = "0.9.1"
 bevy_pkv = { version = "0.15", default-features = false, features = ["redb"] }
+# Same version bevy_pkv uses; needed to probe its store path before opening
+# (redb allows a single open handle per database, see `setup_config`).
+directories = "6.0"
 serde = { version = "1", features = ["derive"] }
 tetris_core = { path = "tetris_core" }
+socket2 = "0.6.4"
 
 [features]
 # Enable Bevy's dynamic linking feature for faster compile times.

@@ -53,3 +53,22 @@ fn many_bags_stay_roughly_balanced() {
         );
     }
 }
+
+#[test]
+fn seeded_queues_are_deterministic() {
+    let mut a = PieceQueue::from_seed(42);
+    let mut b = PieceQueue::from_seed(42);
+    let mut c = PieceQueue::from_seed(43);
+    let seq_a: Vec<_> = (0..70).map(|_| a.next_piece()).collect();
+    let seq_b: Vec<_> = (0..70).map(|_| b.next_piece()).collect();
+    let seq_c: Vec<_> = (0..70).map(|_| c.next_piece()).collect();
+    assert_eq!(seq_a, seq_b, "same seed must give the same piece sequence");
+    assert_ne!(seq_a, seq_c, "different seeds should diverge");
+}
+
+#[test]
+fn seeded_queue_first_bag_is_a_full_bag() {
+    let queue = PieceQueue::from_seed(7);
+    let unique: std::collections::HashSet<_> = queue.queue.iter().copied().collect();
+    assert_eq!(unique.len(), 7);
+}

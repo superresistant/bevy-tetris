@@ -1,6 +1,7 @@
 use crate::game_config::PieceType;
-use rand::rng;
+use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
+use rand::{Rng, SeedableRng};
 
 const ALL_PIECES: [PieceType; 7] = [
     PieceType::I,
@@ -12,24 +13,31 @@ const ALL_PIECES: [PieceType; 7] = [
     PieceType::Z,
 ];
 
-fn shuffled_bag() -> [PieceType; 7] {
-    let mut bag = ALL_PIECES;
-    bag.shuffle(&mut rng());
-    bag
-}
-
 #[derive(Debug)]
 pub struct PieceQueue {
     pub queue: Vec<PieceType>,
+    rng: StdRng,
 }
 
 impl Default for PieceQueue {
     fn default() -> Self {
-        Self { queue: shuffled_bag().to_vec() }
+        Self::from_seed(rand::rng().random())
     }
 }
 
 impl PieceQueue {
+    /// Deterministic queue: two queues built from the same seed yield the
+    /// same piece sequence. Versus mode uses this so both players face the
+    /// same pieces.
+    pub fn from_seed(seed: u64) -> Self {
+        let mut new = Self {
+            queue: Vec::new(),
+            rng: StdRng::seed_from_u64(seed),
+        };
+        new.refill_queue();
+        new
+    }
+
     pub fn next_piece(&mut self) -> PieceType {
         if self.queue.is_empty() {
             self.refill_queue();
@@ -43,7 +51,9 @@ impl PieceQueue {
     }
 
     fn refill_queue(&mut self) {
-        self.queue.extend_from_slice(&shuffled_bag());
+        let mut bag = ALL_PIECES;
+        bag.shuffle(&mut self.rng);
+        self.queue.extend_from_slice(&bag);
     }
 
     pub fn peek(&self) -> Option<&PieceType> {

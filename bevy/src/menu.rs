@@ -1,8 +1,9 @@
 use bevy::prelude::*;
 use bevy::state::prelude::{OnEnter, OnExit, in_state};
 
+use crate::game_config::KeyBindings;
 use crate::score::HighScore;
-use crate::setup::despawn_all;
+use crate::setup::{despawn_all, format_key};
 use crate::state::AppState;
 use crate::ui_styles::*;
 
@@ -17,6 +18,7 @@ pub fn setup_main_menu(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     high_score: Res<HighScore>,
+    bindings: Res<KeyBindings>,
 ) {
     commands.spawn((
         Node {
@@ -42,7 +44,16 @@ pub fn setup_main_menu(
         ));
 
         let (font, color) = body_style(&asset_server);
-        parent.spawn((Text("Press O for Options".into()), font, color));
+        parent.spawn((
+            Text(format!("Press {} for Online Versus", format_key(bindings.versus))),
+            font.clone(),
+            color,
+        ));
+        parent.spawn((
+            Text(format!("Press {} for Options", format_key(bindings.options))),
+            font,
+            color,
+        ));
 
         let (font, color) = caption_style(&asset_server);
         parent.spawn((Text(format!("High Score: {}", high_score.0)), font, color));

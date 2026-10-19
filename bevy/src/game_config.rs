@@ -39,6 +39,14 @@ pub struct KeyBindings {
     pub start: KeyCode,
     pub restart: KeyCode,
     pub options: KeyCode,
+    /// `serde(default)` so bindings saved before this field existed still
+    /// deserialize instead of resetting everything to defaults.
+    #[serde(default = "default_versus_key")]
+    pub versus: KeyCode,
+}
+
+fn default_versus_key() -> KeyCode {
+    KeyCode::KeyV
 }
 
 impl Default for KeyBindings {
@@ -55,6 +63,7 @@ impl Default for KeyBindings {
             start: KeyCode::Enter,
             restart: KeyCode::KeyR,
             options: KeyCode::KeyO,
+            versus: default_versus_key(),
         }
     }
 }

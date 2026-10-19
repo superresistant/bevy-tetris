@@ -2,6 +2,7 @@ use crate::game_config::{
     BASE_GRAVITY_INTERVAL, GameSpeedSettings, PkvResource, pkv_get, pkv_get_opt, pkv_keys, pkv_set,
 };
 use crate::movement::{CurrentGravityParameters, GravityTimer};
+use crate::state::GameMode;
 use bevy::prelude::*;
 use std::time::Duration;
 
@@ -154,7 +155,12 @@ pub fn update_high_score(
     mut high_score: ResMut<HighScore>,
     score: Res<Score>,
     mut pkv: ResMut<PkvResource>,
+    mode: Res<GameMode>,
 ) {
+    // Versus scores are garbage-assisted; keep solo records clean.
+    if *mode == GameMode::Versus {
+        return;
+    }
     if score.points > high_score.0 {
         high_score.0 = score.points;
         pkv_set(&mut pkv, pkv_keys::HIGH_SCORE, &high_score.0);
@@ -165,7 +171,12 @@ pub fn update_high_score(
 pub fn update_achievement_records(
     mut achievements: ResMut<AchievementStats>,
     mut pkv: ResMut<PkvResource>,
+    mode: Res<GameMode>,
 ) {
+    if *mode == GameMode::Versus {
+        achievements.current_tetrises = 0;
+        return;
+    }
     if achievements.highest_level > pkv_get::<u32>(&mut pkv, pkv_keys::HIGHEST_LEVEL) {
         pkv_set(&mut pkv, pkv_keys::HIGHEST_LEVEL, &achievements.highest_level);
     }
