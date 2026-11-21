@@ -4,8 +4,8 @@
 
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
-use bevy::text::{Justify, TextColor, TextFont, TextLayout};
 use bevy::state::prelude::in_state;
+use bevy::text::{Justify, TextColor, TextFont, TextLayout};
 use rand::{Rng, rng};
 use std::collections::HashMap;
 use tetris_core::engine::{ClearInfo, GameEvent, Spin};
@@ -121,8 +121,12 @@ pub fn spawn_piece_entities(commands: &mut Commands) {
     attach_piece_cells(commands, ghost, to_bevy_color(GHOST_PIECE_COLOR));
 }
 
-type CellQuery<'w, 's> =
-    Query<'w, 's, (&'static mut Transform, &'static mut Sprite), (Without<ActivePiece>, Without<GhostPiece>)>;
+type CellQuery<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut Transform, &'static mut Sprite),
+    (Without<ActivePiece>, Without<GhostPiece>),
+>;
 
 fn place_cells(
     children: &PieceChildren,
@@ -167,7 +171,12 @@ pub fn sync_piece_entities(
         piece_type: a.kind,
     };
     if *active != new_active || *a_vis == Visibility::Hidden {
-        place_cells(a_children, &shape, kind_changed.then(|| to_bevy_color(a.kind.color())), &mut cells);
+        place_cells(
+            a_children,
+            &shape,
+            kind_changed.then(|| to_bevy_color(a.kind.color())),
+            &mut cells,
+        );
         let w = grid_to_world(a.x, a.y);
         a_t.translation = Vec3::new(w.x, w.y, a_t.translation.z);
         active.set_if_neq(new_active);

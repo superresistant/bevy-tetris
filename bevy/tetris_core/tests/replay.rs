@@ -160,8 +160,11 @@ fn regenerate() {
             for rot in 0..4 {
                 for x in -2..GRID_WIDTH_CELLS {
                     let soft = (n % 3) * 2;
-                    let mut trial =
-                        Recorder { game: rec.game.clone(), frames: Vec::new(), garbage: Vec::new() };
+                    let mut trial = Recorder {
+                        game: rec.game.clone(),
+                        frames: Vec::new(),
+                        garbage: Vec::new(),
+                    };
                     trial.run_plan(hold, rot, x, soft);
                     if trial.game.active().is_some_and(|_| trial.game.pieces() == n) {
                         continue;

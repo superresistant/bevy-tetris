@@ -8,7 +8,6 @@ const GG_REGULAR: &str = "fonts/gg-sans-Regular.ttf";
 pub const COLOR_TEXT_PRIMARY: Color = Color::srgb(0.95, 0.95, 0.95);
 pub const COLOR_TEXT_SECONDARY: Color = Color::srgb(0.7, 0.7, 0.7);
 
-
 // Bevy 0.18: `AssetServer::load` requires `Into<AssetPath<'static>>`;
 // take `&'static str` so the path lifetime survives the call.
 fn style(

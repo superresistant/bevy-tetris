@@ -7,9 +7,7 @@ pub struct Playfield {
 
 impl Default for Playfield {
     fn default() -> Self {
-        Self {
-            cells: vec![None; (GRID_WIDTH_CELLS * GRID_HEIGHT_CELLS) as usize],
-        }
+        Self { cells: vec![None; (GRID_WIDTH_CELLS * GRID_HEIGHT_CELLS) as usize] }
     }
 }
 

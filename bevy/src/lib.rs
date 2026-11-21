@@ -26,7 +26,6 @@ use board::Playfield;
 use effects::EffectsPlugin;
 use game::GamePlugin;
 use game_config::KeyBindings;
-use save::SaveFile;
 use game_over::GameOverPlugin;
 use input::InputPlugin;
 use menu::MenuPlugin;
@@ -34,6 +33,7 @@ use net::NetPlugin;
 use options_menu::OptionsMenuPlugin;
 use pause::PausePlugin;
 use piece::{HeldPiece, PiecePlugin};
+use save::SaveFile;
 use score::{
     AchievementStats, HighScore, Level, LinesCleared, LinesClearedEvent, Score,
     update_achievement_records, update_high_score,
@@ -87,53 +87,37 @@ pub fn build_app(headless: bool) -> App {
 
     app.add_message::<LinesClearedEvent>();
 
-    app.add_systems(
-        Startup,
-        (
-            setup::setup_game,
-            setup::check_single_camera,
-        )
-            .chain(),
-    );
+    app.add_systems(Startup, (setup::setup_game, setup::check_single_camera).chain());
 
     app.add_systems(
         OnEnter(AppState::Playing),
-        (
-            setup::despawn_all::<setup::InputHintText>,
-            score::show_score_level_ui,
-        ),
+        (setup::despawn_all::<setup::InputHintText>, score::show_score_level_ui),
     )
-        .add_systems(OnEnter(AppState::MainMenu), score::hide_score_level_ui)
-        .add_systems(
-            OnEnter(AppState::GameOver),
-            (setup::teardown_game, score::hide_score_level_ui),
-        )
-        .add_systems(
-            OnTransition { exited: AppState::GameOver, entered: AppState::Playing },
-            setup::game_reset_and_setup,
-        )
-        .add_systems(
-            OnTransition { exited: AppState::MainMenu, entered: AppState::Playing },
-            setup::game_reset_and_setup,
-        )
-        .add_systems(
-            OnTransition { exited: AppState::VersusLobby, entered: AppState::Playing },
-            setup::game_reset_and_setup,
-        )
-        .add_systems(
-            OnTransition { exited: AppState::Playing, entered: AppState::MainMenu },
-            (setup::teardown_game, update_high_score, update_achievement_records),
-        )
-        .add_systems(
-            OnTransition { exited: AppState::Paused, entered: AppState::MainMenu },
-            (setup::teardown_game, update_high_score, update_achievement_records),
-        );
+    .add_systems(OnEnter(AppState::MainMenu), score::hide_score_level_ui)
+    .add_systems(OnEnter(AppState::GameOver), (setup::teardown_game, score::hide_score_level_ui))
+    .add_systems(
+        OnTransition { exited: AppState::GameOver, entered: AppState::Playing },
+        setup::game_reset_and_setup,
+    )
+    .add_systems(
+        OnTransition { exited: AppState::MainMenu, entered: AppState::Playing },
+        setup::game_reset_and_setup,
+    )
+    .add_systems(
+        OnTransition { exited: AppState::VersusLobby, entered: AppState::Playing },
+        setup::game_reset_and_setup,
+    )
+    .add_systems(
+        OnTransition { exited: AppState::Playing, entered: AppState::MainMenu },
+        (setup::teardown_game, update_high_score, update_achievement_records),
+    )
+    .add_systems(
+        OnTransition { exited: AppState::Paused, entered: AppState::MainMenu },
+        (setup::teardown_game, update_high_score, update_achievement_records),
+    );
 
     app.add_systems(Update, persist_keybindings)
-        .add_systems(
-            Update,
-            input::handle_game_over_input.run_if(in_state(AppState::GameOver)),
-        )
+        .add_systems(Update, input::handle_game_over_input.run_if(in_state(AppState::GameOver)))
         .add_systems(
             Update,
             (

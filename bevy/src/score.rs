@@ -99,13 +99,16 @@ pub fn update_level_display(level: Res<Level>, mut query: Query<&mut Text, With<
 }
 
 pub fn show_score_level_ui(mut q: Query<&mut Visibility, With<ScoreLevelUI>>) {
-    for mut v in q.iter_mut() { *v = Visibility::Visible; }
+    for mut v in q.iter_mut() {
+        *v = Visibility::Visible;
+    }
 }
 
 pub fn hide_score_level_ui(mut q: Query<&mut Visibility, With<ScoreLevelUI>>) {
-    for mut v in q.iter_mut() { *v = Visibility::Hidden; }
+    for mut v in q.iter_mut() {
+        *v = Visibility::Hidden;
+    }
 }
-
 
 pub fn update_high_score(
     mut high_score: ResMut<HighScore>,

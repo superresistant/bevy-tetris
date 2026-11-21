@@ -147,9 +147,9 @@ pub mod transport {
         let mut write_stream = match stream.try_clone() {
             Ok(s) => s,
             Err(e) => {
-                let _ = ch.events.send(TransportEvent::Disconnected(format!(
-                    "failed to clone stream: {e}"
-                )));
+                let _ = ch
+                    .events
+                    .send(TransportEvent::Disconnected(format!("failed to clone stream: {e}")));
                 return;
             }
         };
@@ -193,9 +193,8 @@ pub mod transport {
             loop {
                 match read_stream.read(&mut chunk) {
                     Ok(0) => {
-                        let _ = events.send(TransportEvent::Disconnected(
-                            "connection closed by peer".into(),
-                        ));
+                        let _ = events
+                            .send(TransportEvent::Disconnected("connection closed by peer".into()));
                         return;
                     }
                     Ok(n) => {
@@ -263,7 +262,10 @@ pub mod transport {
 
     /// Binds immediately (so the caller learns the real port) and accepts
     /// exactly one peer in the background.
-    pub fn start_host(port: u16, config: TransportConfig) -> std::io::Result<(Session, SocketAddr)> {
+    pub fn start_host(
+        port: u16,
+        config: TransportConfig,
+    ) -> std::io::Result<(Session, SocketAddr)> {
         let listener = bind_reusable(port)?;
         let local_addr = listener.local_addr()?;
         listener.set_nonblocking(true)?;
@@ -341,9 +343,8 @@ pub mod transport {
             let resolved = match addr_text.to_socket_addrs() {
                 Ok(mut addrs) => addrs.next(),
                 Err(e) => {
-                    let _ = ch
-                        .events
-                        .send(TransportEvent::Disconnected(format!("bad address: {e}")));
+                    let _ =
+                        ch.events.send(TransportEvent::Disconnected(format!("bad address: {e}")));
                     return;
                 }
             };
@@ -363,8 +364,9 @@ pub mod transport {
                         run_connection(stream, ch);
                         return;
                     }
-                    Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused
-                        && attempt < CONNECT_RETRIES =>
+                    Err(e)
+                        if e.kind() == std::io::ErrorKind::ConnectionRefused
+                            && attempt < CONNECT_RETRIES =>
                     {
                         attempt += 1;
                         thread::sleep(CONNECT_RETRY_DELAY);
@@ -464,7 +466,9 @@ impl OpponentBoard {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VersusOutcome {
-    Win { reason: String },
+    Win {
+        reason: String,
+    },
     Lose,
     /// Both players topped out within one round-trip of each other.
     Draw,

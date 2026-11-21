@@ -71,7 +71,11 @@ fn reset_clock(mut clock: ResMut<TickClock>) {
     *clock = TickClock::default();
 }
 
-fn input_bits(keys: &ButtonInput<KeyCode>, b: &KeyBindings, active: impl Fn(&ButtonInput<KeyCode>, KeyCode) -> bool) -> u8 {
+fn input_bits(
+    keys: &ButtonInput<KeyCode>,
+    b: &KeyBindings,
+    active: impl Fn(&ButtonInput<KeyCode>, KeyCode) -> bool,
+) -> u8 {
     [
         (b.move_left, InputFrame::LEFT),
         (b.move_right, InputFrame::RIGHT),
@@ -115,7 +119,8 @@ pub fn step_engine(
         for event in engine.step(frame) {
             match &event {
                 GameEvent::Attack { lines } => {
-                    garbage_out.write(OutgoingGarbageEvent { lines: (*lines).min(u8::MAX as u32) as u8 });
+                    garbage_out
+                        .write(OutgoingGarbageEvent { lines: (*lines).min(u8::MAX as u32) as u8 });
                 }
                 GameEvent::GameOver { reason } => {
                     info!("Game over: {reason:?}");

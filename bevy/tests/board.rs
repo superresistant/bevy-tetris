@@ -110,7 +110,10 @@ fn garbage_rows_shift_stack_up_and_leave_a_hole() {
 
     // Existing block moved up by two rows.
     assert!(field.is_cell_occupied(3, 2));
-    assert!(!field.is_cell_occupied(3, 0) || field.cells[Playfield::idx(3, 0)] == Some(GARBAGE_PALETTE_INDEX));
+    assert!(
+        !field.is_cell_occupied(3, 0)
+            || field.cells[Playfield::idx(3, 0)] == Some(GARBAGE_PALETTE_INDEX)
+    );
     // Bottom two rows are garbage with a hole at x = 7.
     for y in 0..2 {
         for x in 0..GRID_WIDTH_CELLS {

@@ -22,13 +22,13 @@ pub const BORDER_COLOR: Color = Color::srgb(0.3, 0.3, 0.4);
 /// single source of truth.
 pub const PALETTE: [Color; 9] = [
     Color::srgba(0.0, 0.0, 0.0, 0.0),
-    Color::srgb(0.0, 1.0, 1.0), // I
-    Color::srgb(0.0, 0.0, 1.0), // J
-    Color::srgb(1.0, 0.5, 0.0), // L
-    Color::srgb(1.0, 1.0, 0.0), // O
-    Color::srgb(0.0, 1.0, 0.0), // S
-    Color::srgb(0.5, 0.0, 0.5), // T
-    Color::srgb(1.0, 0.0, 0.0), // Z
+    Color::srgb(0.0, 1.0, 1.0),   // I
+    Color::srgb(0.0, 0.0, 1.0),   // J
+    Color::srgb(1.0, 0.5, 0.0),   // L
+    Color::srgb(1.0, 1.0, 0.0),   // O
+    Color::srgb(0.0, 1.0, 0.0),   // S
+    Color::srgb(0.5, 0.0, 0.5),   // T
+    Color::srgb(1.0, 0.0, 0.0),   // Z
     Color::srgb(0.45, 0.45, 0.5), // garbage
 ];
 
@@ -84,6 +84,7 @@ pub fn get_piece_shape_coords(piece_type: PieceType, rotation_state: u8) -> [(i3
 pub fn grid_to_world(grid_x: i32, grid_y: i32) -> Vec2 {
     Vec2::new(
         (grid_x as f32 - GRID_WIDTH_CELLS as f32 / 2.0 + 0.5) * CELL_SIZE,
-        (grid_y as f32 - GRID_HEIGHT_CELLS as f32 / 2.0 + 0.5) * CELL_SIZE + HIDDEN_ROWS as f32 / 2.0 * CELL_SIZE,
+        (grid_y as f32 - GRID_HEIGHT_CELLS as f32 / 2.0 + 0.5) * CELL_SIZE
+            + HIDDEN_ROWS as f32 / 2.0 * CELL_SIZE,
     )
 }

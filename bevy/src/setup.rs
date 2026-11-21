@@ -41,18 +41,38 @@ pub fn setup_game(
         (Vec2::new(board_w + t * 2.0, t), Vec3::new(0.0, -board_h / 2.0 - t / 2.0, 0.0)),
         (Vec2::new(board_w + t * 2.0, t), Vec3::new(0.0, board_h / 2.0 + t / 2.0, 0.0)),
     ] {
-        commands.spawn((Sprite { color, custom_size: Some(size), ..default() }, Transform::from_translation(pos)));
+        commands.spawn((
+            Sprite { color, custom_size: Some(size), ..default() },
+            Transform::from_translation(pos),
+        ));
     }
 
     let font: Handle<Font> = asset_server.load("fonts/FiraSans-Bold.ttf");
     let lines = [
         format!("{} : Soft drop", format_key(bindings.soft_drop)),
-        format!("{} / {} : Move    {} / {} / {} : Rotate CW / CCW / 180", format_key(bindings.move_left), format_key(bindings.move_right), format_key(bindings.rotate), format_key(bindings.rotate_ccw), format_key(bindings.rotate_180)),
-        format!("{} : Hard drop    {} : Hold", format_key(bindings.hard_drop), format_key(bindings.hold)),
+        format!(
+            "{} / {} : Move    {} / {} / {} : Rotate CW / CCW / 180",
+            format_key(bindings.move_left),
+            format_key(bindings.move_right),
+            format_key(bindings.rotate),
+            format_key(bindings.rotate_ccw),
+            format_key(bindings.rotate_180)
+        ),
+        format!(
+            "{} : Hard drop    {} : Hold",
+            format_key(bindings.hard_drop),
+            format_key(bindings.hold)
+        ),
         format!("{} : Pause", format_key(bindings.pause)),
     ];
     for (i, text) in lines.iter().take(3).enumerate() {
-        spawn_hint_label(&mut commands, &font, text, Val::Px(10.0 + (2 - i) as f32 * 25.0), Val::Auto);
+        spawn_hint_label(
+            &mut commands,
+            &font,
+            text,
+            Val::Px(10.0 + (2 - i) as f32 * 25.0),
+            Val::Auto,
+        );
     }
     spawn_hint_label(&mut commands, &font, &lines[3], Val::Auto, Val::Px(10.0));
 
@@ -63,24 +83,55 @@ pub fn setup_game(
     spawn_score_label(&mut commands, &font, "Level: 1", 175.0, LevelText);
 }
 
-fn spawn_hint_label(commands: &mut Commands, font: &Handle<Font>, text: &str, bottom: Val, top: Val) {
+fn spawn_hint_label(
+    commands: &mut Commands,
+    font: &Handle<Font>,
+    text: &str,
+    bottom: Val,
+    top: Val,
+) {
     commands.spawn((
         Text::new(text),
-        TextFont { font: font.clone().into(), font_size: FontSize::Px(HINT_FONT_SIZE), ..default() },
+        TextFont {
+            font: font.clone().into(),
+            font_size: FontSize::Px(HINT_FONT_SIZE),
+            ..default()
+        },
         TextColor(Color::WHITE),
         TextLayout { justify: Justify::Left, ..default() },
-        Node { position_type: PositionType::Absolute, left: Val::Px(10.0), bottom, top, ..default() },
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(10.0),
+            bottom,
+            top,
+            ..default()
+        },
         InputHintText,
     ));
 }
 
-fn spawn_score_label<M: Component>(commands: &mut Commands, font: &Handle<Font>, initial: &str, top_px: f32, marker: M) {
+fn spawn_score_label<M: Component>(
+    commands: &mut Commands,
+    font: &Handle<Font>,
+    initial: &str,
+    top_px: f32,
+    marker: M,
+) {
     commands.spawn((
         Text::new(initial),
-        TextFont { font: font.clone().into(), font_size: FontSize::Px(SCORE_FONT_SIZE), ..default() },
+        TextFont {
+            font: font.clone().into(),
+            font_size: FontSize::Px(SCORE_FONT_SIZE),
+            ..default()
+        },
         TextColor(Color::WHITE),
         TextLayout::justify(Justify::Left),
-        Node { position_type: PositionType::Absolute, left: Val::Px(10.0), top: Val::Px(top_px), ..default() },
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(10.0),
+            top: Val::Px(top_px),
+            ..default()
+        },
         Visibility::Hidden,
         marker,
         ScoreLevelUI,
@@ -152,10 +203,8 @@ pub fn teardown_game(
     mut block_pool: ResMut<LandedBlockPool>,
     temporary_effect_query: Query<Entity, With<TemporaryEffect>>,
 ) {
-    for entity in piece_query
-        .iter()
-        .chain(temporary_effect_query.iter())
-        .chain(preview_query.iter())
+    for entity in
+        piece_query.iter().chain(temporary_effect_query.iter()).chain(preview_query.iter())
     {
         commands.entity(entity).despawn();
     }
@@ -171,4 +220,3 @@ pub fn despawn_all<M: Component>(mut commands: Commands, query: Query<Entity, Wi
         commands.entity(entity).despawn();
     }
 }
-

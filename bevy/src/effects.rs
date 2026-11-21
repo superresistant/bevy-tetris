@@ -57,7 +57,11 @@ pub fn spawn_pooled<B: Bundle>(
 /// Parks an entity in a pool: hidden, with its role marker removed. Since
 /// Bevy 0.20 a `Sprite` drags in mesh/material components, so stripping
 /// `Sprite` alone would leave the old quad rendered.
-pub fn recycle_pooled<M: Component>(commands: &mut Commands, pool: &mut Vec<Entity>, entity: Entity) {
+pub fn recycle_pooled<M: Component>(
+    commands: &mut Commands,
+    pool: &mut Vec<Entity>,
+    entity: Entity,
+) {
     commands.entity(entity).remove::<M>().insert(Visibility::Hidden);
     pool.push(entity);
 }
@@ -96,9 +100,7 @@ pub fn manage_temporary_effects_system(
         if effect.fade_out {
             if let Some(mut sprite) = sprite {
                 fade(&mut sprite.color, &mut effect.initial_alpha, remaining);
-            } else if is_text_effect
-                && let Some(mut tc) = text_color
-            {
+            } else if is_text_effect && let Some(mut tc) = text_color {
                 fade(&mut tc.0, &mut effect.initial_alpha, remaining);
             }
         }

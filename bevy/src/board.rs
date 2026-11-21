@@ -25,10 +25,6 @@ pub fn spawn_block_from_pool<B: Bundle>(
     spawn_pooled(commands, &mut pool.available, bundle)
 }
 
-pub fn recycle_block_entity(
-    commands: &mut Commands,
-    pool: &mut LandedBlockPool,
-    entity: Entity,
-) {
+pub fn recycle_block_entity(commands: &mut Commands, pool: &mut LandedBlockPool, entity: Entity) {
     recycle_pooled::<LandedBlock>(commands, &mut pool.available, entity);
 }

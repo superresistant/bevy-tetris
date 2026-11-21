@@ -2,8 +2,8 @@
 
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
-use bevy::text::{Justify, TextColor, TextFont, TextLayout};
 use bevy::state::prelude::{OnEnter, OnExit};
+use bevy::text::{Justify, TextColor, TextFont, TextLayout};
 
 use crate::net::{VersusOutcome, VersusResult};
 use crate::score::{Level, update_achievement_records, update_high_score};

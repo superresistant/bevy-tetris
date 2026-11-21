@@ -1,11 +1,11 @@
 use bevy::prelude::*;
 use bevy::state::prelude::in_state;
 
+use crate::game::Engine;
 use crate::game_config::{
     self, CELL_SIZE, GRID_WIDTH_CELLS, PieceType, VISIBLE_GRID_HEIGHT_CELLS, cell_sprite,
     to_bevy_color,
 };
-use crate::game::Engine;
 use crate::piece::HeldPiece;
 use crate::state::AppState;
 
@@ -19,10 +19,7 @@ pub struct TetrisUiPlugin;
 
 impl Plugin for TetrisUiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            update_piece_previews.run_if(in_state(AppState::Playing)),
-        );
+        app.add_systems(Update, update_piece_previews.run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -90,11 +87,8 @@ pub fn update_piece_previews(
     }
 
     for (idx, piece_type) in engine.upcoming().take(3).enumerate() {
-        let pos = Vec3::new(
-            board_w / 2.0 + lateral_offset,
-            top_y - idx as f32 * 3.0 * CELL_SIZE,
-            1.0,
-        );
+        let pos =
+            Vec3::new(board_w / 2.0 + lateral_offset, top_y - idx as f32 * 3.0 * CELL_SIZE, 1.0);
         spawn_preview_piece(&mut commands, piece_type, pos, NextPreviewPiece);
     }
 }

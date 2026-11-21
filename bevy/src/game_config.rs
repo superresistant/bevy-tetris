@@ -15,11 +15,7 @@ pub fn to_bevy_color(c: CoreColor) -> Color {
 /// Build a square `Sprite` of side `CELL_SIZE * factor`. Used for piece
 /// cells (factor 1.0) and various particle effects (smaller factors).
 pub fn cell_sprite(color: Color, factor: f32) -> Sprite {
-    Sprite {
-        color,
-        custom_size: Some(Vec2::splat(CELL_SIZE * factor)),
-        ..default()
-    }
+    Sprite { color, custom_size: Some(Vec2::splat(CELL_SIZE * factor)), ..default() }
 }
 
 #[derive(Resource, Debug, Clone, Serialize, Deserialize, PartialEq)]

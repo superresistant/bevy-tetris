@@ -13,10 +13,10 @@ use bevy::state::prelude::{NextState, OnEnter, OnExit, in_state};
 use crate::net::{
     AutoConnect, AutoConnectCmd, DEFAULT_PORT, LastHostPort, NetPhase, NetSession, transport,
 };
-use transport::TransportConfig;
 use crate::setup::despawn_all;
 use crate::state::AppState;
 use crate::ui_styles::*;
+use transport::TransportConfig;
 
 #[derive(Component)]
 pub struct VersusLobbyUI;
@@ -58,10 +58,7 @@ impl Plugin for VersusLobbyPlugin {
                     .chain()
                     .run_if(in_state(AppState::VersusLobby)),
             )
-            .add_systems(
-                Update,
-                apply_auto_connect.run_if(in_state(AppState::MainMenu)),
-            )
+            .add_systems(Update, apply_auto_connect.run_if(in_state(AppState::MainMenu)))
             .add_systems(OnExit(AppState::VersusLobby), despawn_all::<VersusLobbyUI>);
     }
 }
@@ -207,10 +204,7 @@ fn edit_join_address(
     }
 }
 
-fn update_status_text(
-    phase: Res<NetPhase>,
-    mut query: Query<&mut Text, With<LobbyStatusText>>,
-) {
+fn update_status_text(phase: Res<NetPhase>, mut query: Query<&mut Text, With<LobbyStatusText>>) {
     if !phase.is_changed() {
         return;
     }

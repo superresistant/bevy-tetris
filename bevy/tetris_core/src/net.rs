@@ -303,9 +303,6 @@ mod tests {
             assert_eq!(read_msg(&mut cursor).unwrap(), expected);
         }
         // Stream exhausted -> UnexpectedEof.
-        assert_eq!(
-            read_msg(&mut cursor).unwrap_err().kind(),
-            std::io::ErrorKind::UnexpectedEof
-        );
+        assert_eq!(read_msg(&mut cursor).unwrap_err().kind(), std::io::ErrorKind::UnexpectedEof);
     }
 }

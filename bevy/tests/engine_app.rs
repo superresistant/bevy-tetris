@@ -119,7 +119,10 @@ fn bevy_bridge_reproduces_pinned_replay() {
     assert_eq!(world.resource::<LinesCleared>().0 as u64, expected["lines"].as_u64().unwrap());
     assert_eq!(world.resource::<Level>().0 as u64, expected["level"].as_u64().unwrap());
     assert_eq!(world.resource::<ClearCount>().0 as u64, expected["lines"].as_u64().unwrap());
-    assert_eq!(world.resource::<AchievementStats>().highest_level as u64, expected["level"].as_u64().unwrap());
+    assert_eq!(
+        world.resource::<AchievementStats>().highest_level as u64,
+        expected["level"].as_u64().unwrap()
+    );
     assert_eq!(world.resource::<Playfield>().cells, world.resource::<Engine>().board().cells);
     assert_eq!(*app.world().resource::<State<AppState>>().get(), AppState::Playing);
 

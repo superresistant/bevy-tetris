@@ -8,7 +8,9 @@
 //! is its SRS rotation box; `Active::x/y` is the box's bottom-left cell.
 
 use crate::board::Playfield;
-use crate::game_config::{GRID_HEIGHT_CELLS, GRID_WIDTH_CELLS, PieceType, VISIBLE_GRID_HEIGHT_CELLS};
+use crate::game_config::{
+    GRID_HEIGHT_CELLS, GRID_WIDTH_CELLS, PieceType, VISIBLE_GRID_HEIGHT_CELLS,
+};
 use crate::piece_queue::PieceQueue;
 use crate::rng::SplitMix64;
 
@@ -89,21 +91,40 @@ pub enum TopOut {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GameEvent {
-    Spawned { kind: PieceType },
+    Spawned {
+        kind: PieceType,
+    },
     Shifted,
     Rotated,
     /// Gravity or soft drop moved the piece down `cells` rows from `from_y`.
-    Fell { from_y: i32, cells: u32 },
-    HardDropped { from_y: i32, cells: u32 },
+    Fell {
+        from_y: i32,
+        cells: u32,
+    },
+    HardDropped {
+        from_y: i32,
+        cells: u32,
+    },
     Held,
-    Locked { kind: PieceType, cells: [(i32, i32); 4] },
+    Locked {
+        kind: PieceType,
+        cells: [(i32, i32); 4],
+    },
     /// Line clear, or a T-spin without lines.
     Cleared(ClearInfo),
-    LevelUp { level: u32 },
+    LevelUp {
+        level: u32,
+    },
     /// Garbage owed to the opponent after offsetting pending garbage.
-    Attack { lines: u32 },
-    GarbageInserted { lines: u32 },
-    GameOver { reason: TopOut },
+    Attack {
+        lines: u32,
+    },
+    GarbageInserted {
+        lines: u32,
+    },
+    GameOver {
+        reason: TopOut,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -330,11 +351,9 @@ impl Game {
                 return events;
             }
         }
-        for (bit, turn) in [
-            (InputFrame::ROTATE_CW, 1),
-            (InputFrame::ROTATE_CCW, 3),
-            (InputFrame::ROTATE_180, 2),
-        ] {
+        for (bit, turn) in
+            [(InputFrame::ROTATE_CW, 1), (InputFrame::ROTATE_CCW, 3), (InputFrame::ROTATE_180, 2)]
+        {
             if pressed.has(bit) {
                 self.rotate(turn, &mut events);
             }
@@ -1033,7 +1052,8 @@ mod tests {
         let ev = g.step(InputFrame(InputFrame::HARD_DROP));
         assert!(ev.contains(&GameEvent::GarbageInserted { lines: 2 }));
         for y in 0..2 {
-            let filled = (0..GRID_WIDTH_CELLS).filter(|&x| g.board().is_cell_occupied(x, y)).count();
+            let filled =
+                (0..GRID_WIDTH_CELLS).filter(|&x| g.board().is_cell_occupied(x, y)).count();
             assert_eq!(filled, 9, "garbage row {y} has one hole");
         }
         g.queue_garbage(1000);

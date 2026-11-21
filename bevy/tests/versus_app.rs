@@ -11,7 +11,9 @@ use bevy::state::app::StatesPlugin;
 use bevy::state::prelude::{NextState, State};
 use bevy_tetris::board::Playfield;
 use bevy_tetris::events::{ForfeitEvent, RematchPressedEvent};
-use bevy_tetris::net::transport::{Session, TransportConfig, TransportEvent, start_client, start_host};
+use bevy_tetris::net::transport::{
+    Session, TransportConfig, TransportEvent, start_client, start_host,
+};
 use bevy_tetris::net::{
     NetPlugin, NetSession, OpponentBoard, PendingGarbage, VersusOutcome, VersusResult,
 };
@@ -98,13 +100,15 @@ fn set_state(app: &mut App, state: AppState) {
 /// handshake so the match starts.
 fn start_hosted_match() -> (App, Peer) {
     let mut app = test_app();
-    let (session, addr) =
-        start_host(0, TransportConfig::default()).expect("bind failed");
+    let (session, addr) = start_host(0, TransportConfig::default()).expect("bind failed");
     app.world_mut().resource_mut::<NetSession>().0 = Some(session);
     set_state(&mut app, AppState::VersusLobby);
 
-    let mut peer =
-        Peer::new(start_client(&format!("127.0.0.1:{}", addr.port()), 0, TransportConfig::default()));
+    let mut peer = Peer::new(start_client(
+        &format!("127.0.0.1:{}", addr.port()),
+        0,
+        TransportConfig::default(),
+    ));
     // App sends Hello on connect.
     assert_eq!(
         peer.expect_message(&mut app, "app hello"),
@@ -140,9 +144,7 @@ fn host_app_full_match_lifecycle() {
 
     // Incoming garbage accumulates with sanity caps.
     peer.send(WireMsg::Garbage { lines: 3 });
-    pump_until(&mut app, "garbage applied", |app| {
-        app.world().resource::<PendingGarbage>().0 == 3
-    });
+    pump_until(&mut app, "garbage applied", |app| app.world().resource::<PendingGarbage>().0 == 3);
     peer.send(WireMsg::Garbage { lines: 200 }); // hostile: clamped per message
     pump_until(&mut app, "garbage clamped", |app| {
         app.world().resource::<PendingGarbage>().0 == 3 + MAX_GARBAGE_PER_MESSAGE as u32
@@ -166,10 +168,7 @@ fn host_app_full_match_lifecycle() {
     peer.send(WireMsg::TopOut);
     pump_until(&mut app, "win + game over", |app| {
         app_state(app) == AppState::GameOver
-            && matches!(
-                app.world().resource::<VersusResult>().0,
-                Some(VersusOutcome::Win { .. })
-            )
+            && matches!(app.world().resource::<VersusResult>().0, Some(VersusOutcome::Win { .. }))
     });
 
     // Rematch handshake: local R + remote ready -> host sends fresh Start.
@@ -242,10 +241,7 @@ fn disconnect_mid_match_is_a_win() {
     drop(peer);
     pump_until(&mut app, "disconnect win", |app| {
         app_state(app) == AppState::GameOver
-            && matches!(
-                app.world().resource::<VersusResult>().0,
-                Some(VersusOutcome::Win { .. })
-            )
+            && matches!(app.world().resource::<VersusResult>().0, Some(VersusOutcome::Win { .. }))
     });
     assert!(app.world().resource::<NetSession>().0.is_none(), "session disposed");
 }
@@ -253,8 +249,7 @@ fn disconnect_mid_match_is_a_win() {
 #[test]
 fn version_mismatch_is_rejected_and_host_relistens() {
     let mut app = test_app();
-    let (session, addr) =
-        start_host(0, TransportConfig::default()).expect("bind failed");
+    let (session, addr) = start_host(0, TransportConfig::default()).expect("bind failed");
     let port = addr.port();
     app.world_mut().resource_mut::<NetSession>().0 = Some(session);
     app.world_mut().resource_mut::<bevy_tetris::net::LastHostPort>().0 = Some(port);

@@ -6,10 +6,10 @@ use bevy::sprite::Anchor;
 use bevy::state::prelude::{OnEnter, OnExit, in_state};
 use bevy::text::{Justify, TextColor, TextFont, TextLayout};
 
+use crate::game::Engine;
 use crate::game_config::{
     self, CELL_SIZE, GRID_WIDTH_CELLS, PieceType, VISIBLE_GRID_HEIGHT_CELLS, to_bevy_color,
 };
-use crate::game::Engine;
 use crate::net::{OpponentBoard, PendingGarbage, in_versus};
 use crate::setup::despawn_all;
 use crate::state::AppState;

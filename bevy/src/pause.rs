@@ -1,9 +1,9 @@
 //! Pause overlay shown on `AppState::Paused`.
 
 use bevy::prelude::*;
+use bevy::state::prelude::{OnEnter, OnExit};
 use bevy::text::{Justify, TextColor, TextFont, TextLayout};
 use bevy::ui::{AlignItems, JustifyContent, Node, PositionType, Val};
-use bevy::state::prelude::{OnEnter, OnExit};
 
 use crate::setup::despawn_all;
 use crate::state::AppState;
@@ -47,5 +47,3 @@ fn setup_pause_overlay(mut commands: Commands, asset_server: Res<AssetServer>) {
             ));
         });
 }
-
-
