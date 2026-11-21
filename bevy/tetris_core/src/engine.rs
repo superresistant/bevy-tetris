@@ -17,7 +17,8 @@ pub const LOCK_DELAY_TICKS: u32 = 30;
 pub const MAX_LOCK_RESETS: u32 = 15;
 pub const DAS_TICKS: u32 = 8;
 pub const ARR_TICKS: u32 = 1;
-pub const SOFT_DROP_CELLS_PER_TICK: u32 = 5;
+/// Soft drop: one cell every 3 ticks (20 cells/s), or gravity if faster.
+pub const SOFT_DROP_TICKS_PER_CELL: u32 = 3;
 pub const LINES_PER_LEVEL: u32 = 10;
 /// Cap on queued incoming garbage; more than a board's height is lethal anyway.
 pub const MAX_PENDING_GARBAGE: u32 = 40;
@@ -503,19 +504,20 @@ impl Game {
 
     fn fall(&mut self, soft: bool, events: &mut Vec<GameEvent>) {
         let Some(a) = self.active else { return };
-        let cells = if soft {
-            self.gravity_counter = 0;
-            let cells = self.move_down(SOFT_DROP_CELLS_PER_TICK);
-            self.score += cells;
-            cells
+        let period = if soft {
+            gravity_ticks(self.level).min(SOFT_DROP_TICKS_PER_CELL)
         } else {
-            self.gravity_counter += 1;
-            if self.gravity_counter < gravity_ticks(self.level) {
-                return;
-            }
-            self.gravity_counter = 0;
-            self.move_down(1)
+            gravity_ticks(self.level)
         };
+        self.gravity_counter += 1;
+        if self.gravity_counter < period {
+            return;
+        }
+        self.gravity_counter = 0;
+        let cells = self.move_down(1);
+        if soft {
+            self.score += cells;
+        }
         if cells > 0 {
             events.push(GameEvent::Fell { from_y: a.y, cells });
         }
@@ -885,12 +887,14 @@ mod tests {
     }
 
     #[test]
-    fn soft_drop_moves_five_per_tick_and_scores() {
+    fn soft_drop_moves_one_cell_per_three_ticks_and_scores() {
         let mut g = with_piece(O);
         let y = g.active().unwrap().y;
-        g.step(InputFrame(InputFrame::SOFT_DROP));
-        assert_eq!(g.active().unwrap().y, y - 5);
-        assert_eq!(g.score(), 5);
+        for _ in 0..6 {
+            g.step(InputFrame(InputFrame::SOFT_DROP));
+        }
+        assert_eq!(g.active().unwrap().y, y - 2);
+        assert_eq!(g.score(), 2);
     }
 
     #[test]

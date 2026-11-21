@@ -28,7 +28,7 @@
     "level": 8,
     "lines": 87,
     "pieces": 160,
-    "score": 62089,
+    "score": 63241,
     "ticks": 2836
   },
   "format": "seed: Game::new seed. inputs: [count, mask] runs, one mask per tick, bits 0 left, 1 right, 2 soft drop, 3 hard drop, 4 rotate cw, 5 rotate ccw, 6 rotate 180, 7 hold. garbage: [tick, lines], queued when tick() equals tick, before that step. expected: final state; board rows top first, '.' empty, digit = palette index (1-7 I J L O S T Z, 8 garbage).",
