@@ -34,10 +34,7 @@ use options_menu::OptionsMenuPlugin;
 use pause::PausePlugin;
 use piece::{HeldPiece, PiecePlugin};
 use save::SaveFile;
-use score::{
-    AchievementStats, HighScore, Level, LinesCleared, LinesClearedEvent, Score,
-    update_achievement_records, update_high_score,
-};
+use score::{Level, LinesCleared, RunStats, RunSummary, Score, finish_run};
 use state::AppState;
 use ui::TetrisUiPlugin;
 use versus_lobby::VersusLobbyPlugin;
@@ -76,16 +73,10 @@ pub fn build_app(headless: bool) -> App {
     let save_file = SaveFile::default_location();
     let saved = save_file.load();
     app.insert_resource(saved.key_bindings)
-        .insert_resource(HighScore(saved.high_score))
-        .insert_resource(AchievementStats {
-            highest_level: saved.highest_level,
-            most_tetrises: saved.most_tetrises,
-            fastest_line_clear: saved.fastest_line_clear,
-            ..Default::default()
-        })
+        .insert_resource(saved.records)
+        .init_resource::<RunStats>()
+        .init_resource::<RunSummary>()
         .insert_resource(save_file);
-
-    app.add_message::<LinesClearedEvent>();
 
     app.add_systems(Startup, (setup::setup_game, setup::check_single_camera).chain());
 
@@ -109,11 +100,11 @@ pub fn build_app(headless: bool) -> App {
     )
     .add_systems(
         OnTransition { exited: AppState::Playing, entered: AppState::MainMenu },
-        (setup::teardown_game, update_high_score, update_achievement_records),
+        (setup::teardown_game, finish_run),
     )
     .add_systems(
         OnTransition { exited: AppState::Paused, entered: AppState::MainMenu },
-        (setup::teardown_game, update_high_score, update_achievement_records),
+        (setup::teardown_game, finish_run),
     );
 
     app.add_systems(Update, persist_keybindings)
@@ -121,7 +112,7 @@ pub fn build_app(headless: bool) -> App {
         .add_systems(
             Update,
             (
-                score::track_clears.after(game::GameSystemSets::Step),
+                score::track_run_stats.after(game::GameSystemSets::Step),
                 score::update_score_display,
                 score::update_level_display,
             )

@@ -19,9 +19,8 @@ or conventions, update this file in the same change.
   reserved for observer events. Since 0.19: `TextFont { font:
   handle.into(), font_size: FontSize::Px(x) }`, `TextLayout::justify`,
   and `#[derive(Resource)]` also implements `Component`. Since 0.20 a
-  `Sprite` renders through required mesh/material components, so pooled
-  entities are hidden (`effects::recycle_pooled`), never stripped of
-  `Sprite`.
+  `Sprite` renders through required mesh/material components: despawn
+  sprites, never strip `Sprite` to reuse an entity.
 - `bevy::state::prelude::*` for the `AppState` machine (no separate
   `bevy_state` crate).
 - `serde_json` + `directories` 6 for the save file (see Persistence).
@@ -43,29 +42,29 @@ The workspace has two crates:
 |   +-- game_config.rs  Bevy-side config: window size, keybindings,
 |                       color bridge.
 |   +-- events.rs       Inter-system ECS event types.
-|   +-- board.rs        Bevy `Playfield` resource wrapper, landed-block
-|                       entity pool.
+|   +-- board.rs        Bevy `Playfield` resource wrapper, `LandedBlock`.
 |   +-- input.rs        Screen/state keys (pause, menu, start, rematch).
 |   +-- game.rs         Engine bridge: `Engine` resource, fixed 60 Hz
 |                       stepping from sampled keys, `EngineEvent`s, ECS
 |                       mirror sync.
 |   +-- piece.rs        Active / ghost piece entities, held mirror,
 |                       engine-event effects, playfield render.
-|   +-- score.rs        Score/level mirrors, high score, achievement stats.
-|   +-- effects.rs      Pooled particle effects, screen shake.
+|   +-- score.rs        Score/level mirrors, `RunStats`, `Records`
+|                       (solo records), `finish_run` -> `RunSummary`.
+|   +-- effects.rs      Timed particle effects, screen shake.
 |   +-- menu.rs         Main menu plugin.
 |   +-- options_menu.rs Rebindable-key options screen.
 |   +-- pause.rs        Pause overlay plugin + `PausedOverlay` marker.
-|   +-- game_over.rs    Game-over overlay plugin + `GameOverUI` marker;
-|                       shows win/lose + rematch hints in versus.
+|   +-- game_over.rs    Game-over screen: outcome, run stats vs records
+|                       (solo), rematch hints (versus).
 |   +-- setup.rs        One-time scene setup + game reset/teardown
 |                       + `InputHintText` marker.
 |   +-- ui.rs           Next/hold preview rendering.
 |   +-- ui_styles.rs    Shared text styles and UI colours.
-|   +-- save.rs         JSON save file: key bindings + solo records.
-|   +-- net.rs          Online versus: TCP transport threads (`transport`
-|                       submodule, Bevy-free) + `NetPlugin` ECS bridge,
-|                       match lifecycle, garbage/rematch/forfeit handling.
+|   +-- save.rs         JSON save file: key bindings + `Records`.
+|   +-- net.rs          Online versus `NetPlugin`: ECS bridge, match
+|                       lifecycle, garbage/rematch/forfeit handling.
+|   +-- net/transport.rs  Bevy-free TCP threads, keepalive, timeout.
 |   +-- versus_lobby.rs Host/join lobby screen (`AppState::VersusLobby`).
 |   +-- versus_ui.rs    In-game opponent mirror board + score.
 +-- tetris_core/        Pure-Rust crate (no Bevy). Holds the rules engine
@@ -110,10 +109,9 @@ module file (`menu.rs`, `pause.rs`, `game_over.rs`, etc).
   asserts this in `Startup`. Do not spawn additional cameras.
 - Spawn entities as tuples of components, not bundles. Required components
   (e.g. `Transform`, `Visibility`) are inserted automatically.
-- Pooled effects: temporary particles go through `spawn_pooled` /
-  `TemporaryEffectPool`, landed-block sprites through `spawn_block_from_pool`
-  / `LandedBlockPool`. Do not spawn ad-hoc throwaway entities; the recycler
-  expects them in the pool.
+- Temporary visuals carry `TemporaryEffect` (despawned when its timer
+  ends). Entities of one game run are listed in `setup::RunEntities`;
+  `teardown_game` despawns them, so a new run-scoped kind goes there.
 - Colour bridge: `tetris_core` uses its own Bevy-free `Color` type. Convert
   to `bevy::Color` with `game_config::to_bevy_color`. Keep `tetris_core`
   Bevy-free.
@@ -131,7 +129,7 @@ module file (`menu.rs`, `pause.rs`, `game_over.rs`, etc).
 - Net bridge messages (`NetConnected`/`WireIn`/`NetDisconnected`) carry a
   session generation id; handlers must ignore messages whose id is not the
   current `NetSession`'s, or stale events can kill a re-created session.
-- Versus matches do not write the solo high score or achievements.
+- Versus matches do not write solo `Records` (`score::finish_run`).
 - CLI: `--host [port]` / `--join <addr>` auto-enter the versus lobby
   (used by the two-instance smoke test).
 
@@ -144,6 +142,7 @@ cargo run --features dynamic # link against bevy_dylib (faster incremental)
 
 cargo test                   # all tests (tests/ + tetris_core)
 cargo clippy --all-targets   # warnings-free
+cargo fmt --all              # rustfmt.toml: use_small_heuristics = Max
 ```
 
 Build prerequisites on Linux: `libasound2-dev`, `libudev-dev`,
@@ -158,5 +157,6 @@ records. Loaded synchronously in `build_app`. Every write is
 `SaveFile::update`: re-read, modify, atomic rename, so concurrent instances
 merge records (`max`/`min`) instead of clobbering. A corrupt file is moved
 to `save.json.corrupt`, never overwritten. Saved on rebind and on leaving
-`Playing`; never per frame. New fields need `#[serde(default)]` semantics
+`Playing`; never per frame. `Records` is `#[serde(flatten)]`ed into
+`SaveData`, so record keys stay top-level in the JSON. New fields need `#[serde(default)]` semantics
 (the struct has `#[serde(default)]`) so old files keep loading.

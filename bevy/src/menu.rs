@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use bevy::state::prelude::{OnEnter, OnExit, in_state};
 
 use crate::game_config::KeyBindings;
-use crate::score::HighScore;
+use crate::score::{Records, group_digits};
 use crate::setup::{despawn_all, format_key};
 use crate::state::AppState;
 use crate::ui_styles::*;
@@ -17,7 +17,7 @@ pub struct BlinkTimer(Timer);
 pub fn setup_main_menu(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
-    high_score: Res<HighScore>,
+    records: Res<Records>,
     bindings: Res<KeyBindings>,
 ) {
     commands
@@ -58,7 +58,11 @@ pub fn setup_main_menu(
             ));
 
             let (font, color) = caption_style(&asset_server);
-            parent.spawn((Text(format!("High Score: {}", high_score.0)), font, color));
+            let mut caption = format!("High Score: {}", group_digits(records.high_score));
+            if records.best_chain >= 2 {
+                caption.push_str(&format!("    Best Chain: x{}", records.best_chain));
+            }
+            parent.spawn((Text(caption), font, color));
         });
 }
 

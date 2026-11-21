@@ -10,10 +10,8 @@ use rand::{Rng, rng};
 use std::collections::HashMap;
 use tetris_core::engine::{ClearInfo, GameEvent, Spin};
 
-use crate::board::{
-    LandedBlock, LandedBlockPool, Playfield, recycle_block_entity, spawn_block_from_pool,
-};
-use crate::effects::{TemporaryEffect, TemporaryEffectPool, spawn_pooled};
+use crate::board::{LandedBlock, Playfield};
+use crate::effects::TemporaryEffect;
 use crate::events::EngineEvent;
 use crate::game::{Engine, GameSystemSets};
 use crate::game_config::{
@@ -63,23 +61,22 @@ pub struct PiecePlugin;
 impl Plugin for PiecePlugin {
     fn build(&self, app: &mut App) {
         use PieceSystemSets::*;
-        app.init_resource::<LandedBlockPool>()
-            .configure_sets(
-                Update,
-                (Render.after(GameSystemSets::Sync), VisualEffects.after(Render))
-                    .run_if(in_state(AppState::Playing)),
-            )
-            .add_systems(
-                Update,
+        app.configure_sets(
+            Update,
+            (Render.after(GameSystemSets::Sync), VisualEffects.after(Render))
+                .run_if(in_state(AppState::Playing)),
+        )
+        .add_systems(
+            Update,
+            (
                 (
-                    (
-                        sync_piece_entities,
-                        render_playfield_system.run_if(resource_changed::<Playfield>),
-                    )
-                        .in_set(Render),
-                    engine_event_effects.in_set(VisualEffects),
-                ),
-            );
+                    sync_piece_entities,
+                    render_playfield_system.run_if(resource_changed::<Playfield>),
+                )
+                    .in_set(Render),
+                engine_event_effects.in_set(VisualEffects),
+            ),
+        );
     }
 }
 
@@ -145,7 +142,6 @@ fn place_cells(
     }
 }
 
-#[allow(clippy::type_complexity)]
 pub fn sync_piece_entities(
     engine: Res<Engine>,
     mut active_q: Query<(&mut ActivePiece, &mut Transform, &mut Visibility, &PieceChildren)>,
@@ -194,12 +190,10 @@ pub fn sync_piece_entities(
 
 pub fn engine_event_effects(
     mut commands: Commands,
-    mut effect_pool: ResMut<TemporaryEffectPool>,
     mut events: MessageReader<EngineEvent>,
     engine: Res<Engine>,
     asset_server: Res<AssetServer>,
 ) {
-    let pool = &mut effect_pool.available;
     let mut hard_drop: Option<u32> = None;
     for EngineEvent(event) in events.read() {
         match event {
@@ -207,125 +201,110 @@ pub fn engine_event_effects(
                 if let Some(a) = engine.active() {
                     for i in 1..=*cells as i32 {
                         let trail = a.cells().map(|(x, y)| (x, y + i));
-                        spawn_trail(&mut commands, pool, &trail);
+                        spawn_trail(&mut commands, &trail);
                     }
                 }
             }
             GameEvent::HardDropped { cells, .. } => hard_drop = Some(*cells),
             GameEvent::Rotated => {
                 if let Some(a) = engine.active() {
-                    spawn_rotation_sparkles(&mut commands, pool, grid_to_world(a.x + 1, a.y + 1));
+                    spawn_rotation_sparkles(&mut commands, grid_to_world(a.x + 1, a.y + 1));
                 }
             }
             GameEvent::Locked { cells, .. } => {
                 if let Some(dist) = hard_drop.take() {
                     for i in 1..=dist as i32 {
                         let trail = cells.map(|(x, y)| (x, y + i));
-                        spawn_trail(&mut commands, pool, &trail);
+                        spawn_trail(&mut commands, &trail);
                     }
-                    spawn_hard_drop_dust(&mut commands, pool, cells);
+                    spawn_hard_drop_dust(&mut commands, cells);
                 }
-                spawn_lock_flash(&mut commands, pool, cells);
+                spawn_lock_flash(&mut commands, cells);
             }
             GameEvent::Cleared(info) => {
-                spawn_line_clear_effects(&mut commands, pool, &asset_server, info);
+                spawn_line_clear_effects(&mut commands, &asset_server, info);
             }
             _ => {}
         }
     }
 }
 
-fn spawn_trail(commands: &mut Commands, pool: &mut Vec<Entity>, cells: &[(i32, i32); 4]) {
+fn spawn_trail(commands: &mut Commands, cells: &[(i32, i32); 4]) {
     const TRAIL_COLOR: Color = Color::srgba(0.8, 0.8, 1.0, 0.35);
     for &(x, y) in cells {
         if y >= VISIBLE_GRID_HEIGHT_CELLS {
             continue;
         }
         let w = grid_to_world(x, y);
-        spawn_pooled(
-            commands,
-            pool,
-            (
-                cell_sprite(TRAIL_COLOR, 1.0),
-                Transform::from_xyz(w.x, w.y, 0.5),
-                TemporaryEffect {
-                    timer: Timer::from_seconds(TRAIL_CELL_LIFETIME, TimerMode::Once),
-                    fade_out: true,
-                    ..default()
-                },
-            ),
-        );
+        commands.spawn((
+            cell_sprite(TRAIL_COLOR, 1.0),
+            Transform::from_xyz(w.x, w.y, 0.5),
+            TemporaryEffect {
+                timer: Timer::from_seconds(TRAIL_CELL_LIFETIME, TimerMode::Once),
+                fade_out: true,
+                ..default()
+            },
+        ));
     }
 }
 
-fn spawn_lock_flash(commands: &mut Commands, pool: &mut Vec<Entity>, cells: &[(i32, i32); 4]) {
+fn spawn_lock_flash(commands: &mut Commands, cells: &[(i32, i32); 4]) {
     for &(x, y) in cells {
         let w = grid_to_world(x, y);
-        spawn_pooled(
-            commands,
-            pool,
-            (
-                cell_sprite(Color::srgba(1.0, 1.0, 1.0, 0.7), 1.0),
-                Transform::from_xyz(w.x, w.y, 1.5),
-                TemporaryEffect {
-                    timer: Timer::from_seconds(0.15, TimerMode::Once),
-                    fade_out: true,
-                    ..default()
-                },
-            ),
-        );
+        commands.spawn((
+            cell_sprite(Color::srgba(1.0, 1.0, 1.0, 0.7), 1.0),
+            Transform::from_xyz(w.x, w.y, 1.5),
+            TemporaryEffect {
+                timer: Timer::from_seconds(0.15, TimerMode::Once),
+                fade_out: true,
+                ..default()
+            },
+        ));
     }
 }
 
-fn spawn_rotation_sparkles(commands: &mut Commands, pool: &mut Vec<Entity>, center: Vec2) {
+fn spawn_rotation_sparkles(commands: &mut Commands, center: Vec2) {
     let mut rng = rng();
     for _ in 0..4 {
         let angle = rng.random_range(0.0..std::f32::consts::TAU);
         let speed = rng.random_range(80.0..120.0);
-        spawn_pooled(
-            commands,
-            pool,
-            (
-                cell_sprite(Color::srgba(1.0, 1.0, 0.5, 0.8), 0.15),
-                Transform::from_xyz(center.x, center.y, 1.5),
-                TemporaryEffect {
-                    timer: Timer::from_seconds(rng.random_range(0.15..0.3), TimerMode::Once),
-                    initial_velocity: Some(Vec2::new(angle.cos() * speed, angle.sin() * speed)),
-                    fade_out: true,
-                    shrink: true,
-                    ..default()
-                },
-            ),
-        );
+        commands.spawn((
+            cell_sprite(Color::srgba(1.0, 1.0, 0.5, 0.8), 0.15),
+            Transform::from_xyz(center.x, center.y, 1.5),
+            TemporaryEffect {
+                timer: Timer::from_seconds(rng.random_range(0.15..0.3), TimerMode::Once),
+                initial_velocity: Some(Vec2::new(angle.cos() * speed, angle.sin() * speed)),
+                fade_out: true,
+                shrink: true,
+                ..default()
+            },
+        ));
     }
 }
 
-fn spawn_hard_drop_dust(commands: &mut Commands, pool: &mut Vec<Entity>, cells: &[(i32, i32); 4]) {
+fn spawn_hard_drop_dust(commands: &mut Commands, cells: &[(i32, i32); 4]) {
     let mut rng = rng();
     let bottom = cells.iter().map(|c| c.1).min().unwrap_or(0);
     for _ in 0..5 {
         let x = cells[rng.random_range(0..cells.len())].0;
         let w = grid_to_world(x, bottom);
         let velocity = Vec2::new(rng.random_range(-50.0..50.0), rng.random_range(30.0..80.0));
-        spawn_pooled(
-            commands,
-            pool,
-            (
-                cell_sprite(Color::srgba(0.8, 0.8, 0.8, 0.7), 0.2),
-                Transform::from_xyz(w.x, w.y, 1.5),
-                TemporaryEffect {
-                    timer: Timer::from_seconds(rng.random_range(0.2..0.4), TimerMode::Once),
-                    initial_velocity: Some(velocity),
-                    fade_out: true,
-                    shrink: true,
-                    ..default()
-                },
-            ),
-        );
+        commands.spawn((
+            cell_sprite(Color::srgba(0.8, 0.8, 0.8, 0.7), 0.2),
+            Transform::from_xyz(w.x, w.y, 1.5),
+            TemporaryEffect {
+                timer: Timer::from_seconds(rng.random_range(0.2..0.4), TimerMode::Once),
+                initial_velocity: Some(velocity),
+                fade_out: true,
+                shrink: true,
+                ..default()
+            },
+        ));
     }
 }
 
-/// Popup text for a clear, e.g. "B2B T-SPIN DOUBLE".
+/// Popup text for a clear, e.g. "T-SPIN DOUBLE" or "TETRIS x3" (third
+/// back-to-back tetris / T-spin in a row).
 pub fn clear_label(info: &ClearInfo) -> String {
     let lines = ["", "SINGLE", "DOUBLE", "TRIPLE", "TETRIS"][info.lines.min(4) as usize];
     let mut label = match info.spin {
@@ -336,7 +315,7 @@ pub fn clear_label(info: &ClearInfo) -> String {
     .trim()
     .to_string();
     if info.b2b {
-        label = format!("B2B x{} {label}", info.streak - 1);
+        label = format!("{label} x{}", info.streak);
     }
     if info.perfect {
         label.push_str("\nPERFECT CLEAR");
@@ -344,12 +323,7 @@ pub fn clear_label(info: &ClearInfo) -> String {
     label
 }
 
-fn spawn_line_clear_effects(
-    commands: &mut Commands,
-    effect_pool: &mut Vec<Entity>,
-    asset_server: &AssetServer,
-    info: &ClearInfo,
-) {
+fn spawn_line_clear_effects(commands: &mut Commands, asset_server: &AssetServer, info: &ClearInfo) {
     let lines_cleared_count = info.lines;
     const PARTICLES_SPAWN_STEP: usize = 2;
     let is_tetris = lines_cleared_count >= 4 || info.perfect;
@@ -368,127 +342,93 @@ fn spawn_line_clear_effects(
                 1.0,
                 0.6,
             );
-            spawn_pooled(
-                commands,
-                effect_pool,
-                (
-                    cell_sprite(particle_color, 0.25),
-                    Transform::from_xyz(world_pos.x, world_pos.y, 1.6),
-                    TemporaryEffect {
-                        timer: Timer::from_seconds(
-                            rng_instance.random_range(0.3..0.6),
-                            TimerMode::Once,
-                        ),
-                        initial_velocity: Some(velocity),
-                        fade_out: true,
-                        shrink: true,
-                        ..default()
-                    },
-                ),
-            );
+            commands.spawn((
+                cell_sprite(particle_color, 0.25),
+                Transform::from_xyz(world_pos.x, world_pos.y, 1.6),
+                TemporaryEffect {
+                    timer: Timer::from_seconds(
+                        rng_instance.random_range(0.3..0.6),
+                        TimerMode::Once,
+                    ),
+                    initial_velocity: Some(velocity),
+                    fade_out: true,
+                    shrink: true,
+                    ..default()
+                },
+            ));
         }
     }
 
     if is_tetris {
         let board_w = GRID_WIDTH_CELLS as f32 * CELL_SIZE;
         let board_h = VISIBLE_GRID_HEIGHT_CELLS as f32 * CELL_SIZE;
-        spawn_pooled(
-            commands,
-            effect_pool,
-            (
-                Sprite {
-                    color: Color::srgba(1.0, 1.0, 0.8, 0.4),
-                    custom_size: Some(Vec2::new(board_w, board_h)),
-                    ..default()
-                },
-                Transform::from_xyz(0.0, 0.0, 2.0),
-                TemporaryEffect {
-                    timer: Timer::from_seconds(0.25, TimerMode::Once),
-                    fade_out: true,
-                    ..default()
-                },
-            ),
-        );
+        commands.spawn((
+            Sprite {
+                color: Color::srgba(1.0, 1.0, 0.8, 0.4),
+                custom_size: Some(Vec2::new(board_w, board_h)),
+                ..default()
+            },
+            Transform::from_xyz(0.0, 0.0, 2.0),
+            TemporaryEffect {
+                timer: Timer::from_seconds(0.25, TimerMode::Once),
+                fade_out: true,
+                ..default()
+            },
+        ));
     }
 
     let label = format!("{}!", clear_label(info));
     let popup_y_grid = VISIBLE_GRID_HEIGHT_CELLS as f32 / 2.0 + 1.0;
     let pos = grid_to_world(GRID_WIDTH_CELLS / 2, popup_y_grid as i32);
-    spawn_pooled(
-        commands,
-        effect_pool,
-        (
-            Text2d::new(label),
-            TextFont {
-                font: asset_server.load("fonts/FiraSans-Bold.ttf").into(),
-                font_size: FontSize::Px(CELL_SIZE * 0.8),
-                ..default()
-            },
-            TextColor(Color::WHITE),
-            TextLayout::justify(Justify::Center),
-            Anchor::CENTER,
-            Transform::from_xyz(pos.x, pos.y, 2.1),
-            TemporaryEffect {
-                timer: Timer::from_seconds(0.8, TimerMode::Once),
-                initial_velocity: Some(Vec2::new(0.0, CELL_SIZE * 0.5)),
-                fade_out: true,
-                ..default()
-            },
-        ),
-    );
+    commands.spawn((
+        Text2d::new(label),
+        TextFont {
+            font: asset_server.load(crate::ui_styles::FIRA_BOLD).into(),
+            font_size: FontSize::Px(CELL_SIZE * 0.8),
+            ..default()
+        },
+        TextColor(Color::WHITE),
+        TextLayout::justify(Justify::Center),
+        Anchor::CENTER,
+        Transform::from_xyz(pos.x, pos.y, 2.1),
+        TemporaryEffect {
+            timer: Timer::from_seconds(0.8, TimerMode::Once),
+            initial_velocity: Some(Vec2::new(0.0, CELL_SIZE * 0.5)),
+            fade_out: true,
+            ..default()
+        },
+    ));
 }
-
-// ---------------------------------------------------------------------
-// Playfield rendering (landed blocks)
-// ---------------------------------------------------------------------
 
 pub fn render_playfield_system(
     mut commands: Commands,
     playfield: Res<Playfield>,
-    mut block_pool: ResMut<LandedBlockPool>,
-    mut landed_block_query: Query<(
-        Entity,
-        &LandedBlock,
-        &mut Sprite,
-        &mut Visibility,
-        &mut Transform,
-    )>,
+    mut blocks: Query<(Entity, &LandedBlock, &mut Sprite)>,
 ) {
-    let mut existing_blocks: HashMap<(i32, i32), (Entity, Color)> = HashMap::new();
-    for (entity, landed_block, sprite, visibility, _transform) in landed_block_query.iter_mut() {
-        if *visibility == Visibility::Visible {
-            existing_blocks.insert((landed_block.x, landed_block.y), (entity, sprite.color));
-        }
-    }
+    let mut wanted: HashMap<(i32, i32), Color> = (0..VISIBLE_GRID_HEIGHT_CELLS)
+        .flat_map(|y| (0..GRID_WIDTH_CELLS).map(move |x| (x, y)))
+        .filter_map(|(x, y)| {
+            let index = playfield.cells[tetris_core::board::Playfield::idx(x, y)]?;
+            Some(((x, y), to_bevy_color(game_config::PALETTE[index as usize])))
+        })
+        .collect();
 
-    for y in 0..VISIBLE_GRID_HEIGHT_CELLS {
-        for x in 0..GRID_WIDTH_CELLS {
-            if let Some(index) = playfield.cells[tetris_core::board::Playfield::idx(x, y)] {
-                let new_color = to_bevy_color(game_config::PALETTE[index as usize]);
-                if let Some((entity, old_color)) = existing_blocks.remove(&(x, y)) {
-                    if old_color != new_color
-                        && let Ok(mut components) = landed_block_query.get_mut(entity)
-                    {
-                        components.2.color = new_color;
-                    }
-                } else {
-                    let world_pos = grid_to_world(x, y);
-                    spawn_block_from_pool(
-                        &mut commands,
-                        &mut block_pool,
-                        (
-                            cell_sprite(new_color, 1.0),
-                            Transform::from_xyz(world_pos.x, world_pos.y, 0.0),
-                            Visibility::Visible,
-                            LandedBlock { x, y },
-                        ),
-                    );
+    for (entity, block, mut sprite) in &mut blocks {
+        match wanted.remove(&(block.x, block.y)) {
+            Some(color) => {
+                if sprite.color != color {
+                    sprite.color = color;
                 }
             }
+            None => commands.entity(entity).despawn(),
         }
     }
-
-    for (entity, _color) in existing_blocks.values() {
-        recycle_block_entity(&mut commands, &mut block_pool, *entity);
+    for ((x, y), color) in wanted {
+        let pos = grid_to_world(x, y);
+        commands.spawn((
+            cell_sprite(color, 1.0),
+            Transform::from_xyz(pos.x, pos.y, 0.0),
+            LandedBlock { x, y },
+        ));
     }
 }

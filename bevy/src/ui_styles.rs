@@ -2,14 +2,16 @@
 
 use bevy::prelude::*;
 
-const FIRA_BOLD: &str = "fonts/FiraSans-Bold.ttf";
+pub const FIRA_BOLD: &str = "fonts/FiraSans-Bold.ttf";
 const GG_REGULAR: &str = "fonts/gg-sans-Regular.ttf";
 
 pub const COLOR_TEXT_PRIMARY: Color = Color::srgb(0.95, 0.95, 0.95);
 pub const COLOR_TEXT_SECONDARY: Color = Color::srgb(0.7, 0.7, 0.7);
+pub const COLOR_GOLD: Color = Color::srgb(1.0, 0.82, 0.2);
+pub const COLOR_LOSE: Color = Color::srgb(1.0, 0.25, 0.25);
+pub const COLOR_WIN: Color = Color::srgb(0.0, 0.86, 0.31);
+pub const COLOR_DRAW: Color = Color::srgb(0.9, 0.9, 0.4);
 
-// Bevy 0.18: `AssetServer::load` requires `Into<AssetPath<'static>>`;
-// take `&'static str` so the path lifetime survives the call.
 fn style(
     asset_server: &AssetServer,
     font: &'static str,
@@ -26,18 +28,22 @@ fn style(
     )
 }
 
-pub fn heading_style(asset_server: &Res<AssetServer>) -> (TextFont, TextColor) {
+pub fn heading_style(asset_server: &AssetServer) -> (TextFont, TextColor) {
     style(asset_server, FIRA_BOLD, 48.0, COLOR_TEXT_PRIMARY)
 }
 
-pub fn subtitle_style(asset_server: &Res<AssetServer>) -> (TextFont, TextColor) {
+pub fn subtitle_style(asset_server: &AssetServer) -> (TextFont, TextColor) {
     style(asset_server, FIRA_BOLD, 32.0, COLOR_TEXT_PRIMARY)
 }
 
-pub fn body_style(asset_server: &Res<AssetServer>) -> (TextFont, TextColor) {
+pub fn body_style(asset_server: &AssetServer) -> (TextFont, TextColor) {
     style(asset_server, GG_REGULAR, 24.0, COLOR_TEXT_PRIMARY)
 }
 
-pub fn caption_style(asset_server: &Res<AssetServer>) -> (TextFont, TextColor) {
+pub fn caption_style(asset_server: &AssetServer) -> (TextFont, TextColor) {
     style(asset_server, GG_REGULAR, 16.0, COLOR_TEXT_SECONDARY)
+}
+
+pub fn text_style(asset_server: &AssetServer, size: f32, color: Color) -> (TextFont, TextColor) {
+    style(asset_server, FIRA_BOLD, size, color)
 }

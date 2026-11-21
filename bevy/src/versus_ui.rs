@@ -128,7 +128,7 @@ fn spawn_opponent_view(
         ));
     }
 
-    let font: Handle<Font> = asset_server.load("fonts/FiraSans-Bold.ttf");
+    let font: Handle<Font> = asset_server.load(crate::ui_styles::FIRA_BOLD);
     commands.spawn((
         Text2d::new("OPPONENT"),
         TextFont { font: font.clone().into(), font_size: FontSize::Px(18.0), ..default() },

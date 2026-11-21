@@ -9,25 +9,30 @@ use bevy::state::prelude::{NextState, OnTransition};
 use bevy::time::TimeUpdateStrategy;
 use bevy_tetris::board::Playfield;
 use bevy_tetris::effects::EffectsPlugin;
+use bevy_tetris::events::EngineEvent;
 use bevy_tetris::events::OutgoingGarbageEvent;
 use bevy_tetris::game::{Engine, GamePlugin};
 use bevy_tetris::game_config::KeyBindings;
 use bevy_tetris::net::{NextQueueSeed, PendingGarbage};
 use bevy_tetris::piece::{ActivePiece, HeldPiece, PiecePlugin};
-use bevy_tetris::score::{self, AchievementStats, Level, LinesCleared, LinesClearedEvent, Score};
+use bevy_tetris::score::{self, Level, LinesCleared, RunStats, Score};
 use bevy_tetris::setup::game_reset_and_setup;
 use bevy_tetris::state::AppState;
 use serde_json::Value;
 use std::time::Duration;
-use tetris_core::engine::InputFrame;
+use tetris_core::engine::{GameEvent, InputFrame};
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tetris_core/tests/replay_seed.json");
 
 #[derive(Resource, Default)]
 struct ClearCount(u32);
 
-fn count_clears(mut events: MessageReader<LinesClearedEvent>, mut count: ResMut<ClearCount>) {
-    count.0 += events.read().map(|e| e.lines).sum::<u32>();
+fn count_clears(mut events: MessageReader<EngineEvent>, mut count: ResMut<ClearCount>) {
+    for EngineEvent(event) in events.read() {
+        if let GameEvent::Cleared(info) = event {
+            count.0 += info.lines;
+        }
+    }
 }
 
 fn test_app(seed: u64) -> App {
@@ -46,9 +51,8 @@ fn test_app(seed: u64) -> App {
         .init_resource::<Level>()
         .init_resource::<LinesCleared>()
         .init_resource::<HeldPiece>()
-        .init_resource::<AchievementStats>()
+        .init_resource::<RunStats>()
         .init_resource::<ClearCount>()
-        .add_message::<LinesClearedEvent>()
         .add_message::<OutgoingGarbageEvent>()
         .add_plugins((GamePlugin, PiecePlugin, EffectsPlugin))
         .add_systems(
@@ -57,7 +61,7 @@ fn test_app(seed: u64) -> App {
         )
         .add_systems(
             Update,
-            (score::track_clears.after(bevy_tetris::game::GameSystemSets::Step), count_clears)
+            (score::track_run_stats.after(bevy_tetris::game::GameSystemSets::Step), count_clears)
                 .chain(),
         );
     for _ in 0..3 {
@@ -119,10 +123,6 @@ fn bevy_bridge_reproduces_pinned_replay() {
     assert_eq!(world.resource::<LinesCleared>().0 as u64, expected["lines"].as_u64().unwrap());
     assert_eq!(world.resource::<Level>().0 as u64, expected["level"].as_u64().unwrap());
     assert_eq!(world.resource::<ClearCount>().0 as u64, expected["lines"].as_u64().unwrap());
-    assert_eq!(
-        world.resource::<AchievementStats>().highest_level as u64,
-        expected["level"].as_u64().unwrap()
-    );
     assert_eq!(world.resource::<Playfield>().cells, world.resource::<Engine>().board().cells);
     assert_eq!(*app.world().resource::<State<AppState>>().get(), AppState::Playing);
 

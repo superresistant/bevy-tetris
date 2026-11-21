@@ -91,7 +91,6 @@ fn input_bits(
     .fold(0, |mask, (_, bit)| mask | bit)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn step_engine(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,

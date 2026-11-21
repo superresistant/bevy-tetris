@@ -10,15 +10,14 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 use crate::game_config::KeyBindings;
+use crate::score::Records;
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
 #[serde(default)]
 pub struct SaveData {
     pub key_bindings: KeyBindings,
-    pub high_score: u32,
-    pub highest_level: u32,
-    pub most_tetrises: u32,
-    pub fastest_line_clear: Option<f32>,
+    #[serde(flatten)]
+    pub records: Records,
 }
 
 /// Location of the save file. `None` disables persistence (no home dir).
@@ -111,12 +110,12 @@ mod tests {
     fn update_roundtrips_and_merges() {
         let path = temp_file("roundtrip");
         let save = SaveFile::at(&path);
-        save.update(|d| d.high_score = d.high_score.max(500));
-        save.update(|d| d.high_score = d.high_score.max(300));
-        save.update(|d| d.fastest_line_clear = Some(1.5));
+        save.update(|d| d.records.high_score = d.records.high_score.max(500));
+        save.update(|d| d.records.high_score = d.records.high_score.max(300));
+        save.update(|d| d.records.fastest_line_clear = Some(1.5));
         let data = save.load();
-        assert_eq!(data.high_score, 500);
-        assert_eq!(data.fastest_line_clear, Some(1.5));
+        assert_eq!(data.records.high_score, 500);
+        assert_eq!(data.records.fastest_line_clear, Some(1.5));
         assert_eq!(data.key_bindings, KeyBindings::default());
     }
 
@@ -126,7 +125,7 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, r#"{"high_score": 42}"#).unwrap();
         let data = SaveFile::at(&path).load();
-        assert_eq!(data.high_score, 42);
+        assert_eq!(data.records.high_score, 42);
         assert_eq!(data.key_bindings, KeyBindings::default());
     }
 

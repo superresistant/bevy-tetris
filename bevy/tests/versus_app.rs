@@ -17,7 +17,7 @@ use bevy_tetris::net::transport::{
 use bevy_tetris::net::{
     NetPlugin, NetSession, OpponentBoard, PendingGarbage, VersusOutcome, VersusResult,
 };
-use bevy_tetris::score::{Level, LinesClearedEvent, Score};
+use bevy_tetris::score::{Level, Score};
 use bevy_tetris::state::{AppState, GameMode};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -33,7 +33,6 @@ fn test_app() -> App {
         .init_resource::<Playfield>()
         .init_resource::<Score>()
         .init_resource::<Level>()
-        .add_message::<LinesClearedEvent>()
         .add_plugins(NetPlugin);
     app.update(); // flush startup + initial state transitions
     app

@@ -1,4 +1,3 @@
-use crate::effects::{recycle_pooled, spawn_pooled};
 use bevy::prelude::*;
 use tetris_core::board as core;
 
@@ -10,21 +9,4 @@ pub struct Playfield(pub core::Playfield);
 pub struct LandedBlock {
     pub x: i32,
     pub y: i32,
-}
-
-#[derive(Resource, Default)]
-pub struct LandedBlockPool {
-    pub available: Vec<Entity>,
-}
-
-pub fn spawn_block_from_pool<B: Bundle>(
-    commands: &mut Commands,
-    pool: &mut LandedBlockPool,
-    bundle: B,
-) -> Entity {
-    spawn_pooled(commands, &mut pool.available, bundle)
-}
-
-pub fn recycle_block_entity(commands: &mut Commands, pool: &mut LandedBlockPool, entity: Entity) {
-    recycle_pooled::<LandedBlock>(commands, &mut pool.available, entity);
 }

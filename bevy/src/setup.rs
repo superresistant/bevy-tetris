@@ -1,4 +1,4 @@
-use crate::board::{LandedBlock, LandedBlockPool, Playfield, recycle_block_entity};
+use crate::board::{LandedBlock, Playfield};
 use crate::effects::{MainCamera, TemporaryEffect};
 use crate::game::Engine;
 use crate::game_config::{
@@ -6,14 +6,14 @@ use crate::game_config::{
     VISIBLE_GRID_HEIGHT_CELLS, to_bevy_color,
 };
 use crate::net::{NextQueueSeed, PendingGarbage};
-use crate::piece::{ActivePiece, GhostPiece, HeldPiece, PieceCell, spawn_piece_entities};
+use crate::piece::{ActivePiece, GhostPiece, HeldPiece, spawn_piece_entities};
 use crate::score::{LevelText, ScoreLevelUI, ScoreText};
+use crate::ui::{HoldPreviewPiece, NextPreviewPiece};
 use tetris_core::engine::Game;
 use tetris_core::rng::entropy_seed;
 
 #[derive(Component)]
 pub struct InputHintText;
-use bevy::ecs::system::ParamSet;
 use bevy::prelude::*;
 use bevy::text::{Justify, TextColor, TextFont, TextLayout};
 use bevy::ui::{PositionType, Val};
@@ -47,7 +47,7 @@ pub fn setup_game(
         ));
     }
 
-    let font: Handle<Font> = asset_server.load("fonts/FiraSans-Bold.ttf");
+    let font: Handle<Font> = asset_server.load(crate::ui_styles::FIRA_BOLD);
     let lines = [
         format!("{} : Soft drop", format_key(bindings.soft_drop)),
         format!(
@@ -148,7 +148,24 @@ pub fn check_single_camera(q: Query<Entity, With<Camera2d>>) {
     assert!(q.iter().count() == 1, "Found multiple Camera2d entities");
 }
 
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+/// Top-level entities that belong to one game run (children go with their
+/// parent).
+pub type RunEntities = Or<(
+    With<ActivePiece>,
+    With<GhostPiece>,
+    With<NextPreviewPiece>,
+    With<HoldPreviewPiece>,
+    With<LandedBlock>,
+    With<TemporaryEffect>,
+)>;
+
+pub fn teardown_game(mut commands: Commands, entities: Query<Entity, RunEntities>) {
+    for entity in &entities {
+        commands.entity(entity).despawn();
+    }
+}
+
+/// Starts a fresh run (the previous one was torn down when it ended).
 pub fn game_reset_and_setup(
     mut commands: Commands,
     mut engine: ResMut<Engine>,
@@ -157,14 +174,7 @@ pub fn game_reset_and_setup(
     mut score: ResMut<crate::score::Score>,
     mut level: ResMut<crate::score::Level>,
     mut lines_cleared: ResMut<crate::score::LinesCleared>,
-    mut achievements: ResMut<crate::score::AchievementStats>,
-    mut queries: ParamSet<(
-        Query<Entity, Or<(With<ActivePiece>, With<GhostPiece>, With<PieceCell>)>>,
-        Query<Entity, Or<(With<crate::ui::NextPreviewPiece>, With<crate::ui::HoldPreviewPiece>)>>,
-        Query<Entity, With<LandedBlock>>,
-        Query<Entity, With<TemporaryEffect>>,
-    )>,
-    mut block_pool: ResMut<LandedBlockPool>,
+    mut run_stats: ResMut<crate::score::RunStats>,
     mut next_seed: ResMut<NextQueueSeed>,
     mut pending_garbage: ResMut<PendingGarbage>,
 ) {
@@ -177,40 +187,8 @@ pub fn game_reset_and_setup(
     *score = crate::score::Score::default();
     *level = crate::score::Level::default();
     *lines_cleared = crate::score::LinesCleared::default();
-    achievements.current_tetrises = 0;
-
-    let mut to_despawn: Vec<Entity> = queries.p0().iter().collect();
-    to_despawn.extend(queries.p3().iter());
-    to_despawn.extend(queries.p1().iter());
-    for entity in to_despawn {
-        commands.entity(entity).despawn();
-    }
-    for entity in queries.p2().iter().collect::<Vec<_>>() {
-        recycle_block_entity(&mut commands, &mut block_pool, entity);
-    }
+    *run_stats = default();
     spawn_piece_entities(&mut commands);
-}
-
-#[allow(clippy::type_complexity)]
-pub fn teardown_game(
-    mut commands: Commands,
-    piece_query: Query<Entity, Or<(With<ActivePiece>, With<GhostPiece>, With<PieceCell>)>>,
-    preview_query: Query<
-        Entity,
-        Or<(With<crate::ui::NextPreviewPiece>, With<crate::ui::HoldPreviewPiece>)>,
-    >,
-    landed_block_query: Query<Entity, With<LandedBlock>>,
-    mut block_pool: ResMut<LandedBlockPool>,
-    temporary_effect_query: Query<Entity, With<TemporaryEffect>>,
-) {
-    for entity in
-        piece_query.iter().chain(temporary_effect_query.iter()).chain(preview_query.iter())
-    {
-        commands.entity(entity).despawn();
-    }
-    for entity in landed_block_query.iter() {
-        recycle_block_entity(&mut commands, &mut block_pool, entity);
-    }
 }
 
 /// Generic system: despawn every entity carrying marker component `M`.

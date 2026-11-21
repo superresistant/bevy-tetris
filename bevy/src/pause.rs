@@ -38,7 +38,7 @@ fn setup_pause_overlay(mut commands: Commands, asset_server: Res<AssetServer>) {
             parent.spawn((
                 Text::new("PAUSED \u{2013} P to resume"),
                 TextFont {
-                    font: asset_server.load("fonts/FiraSans-Bold.ttf").into(),
+                    font: asset_server.load(crate::ui_styles::FIRA_BOLD).into(),
                     font_size: FontSize::Px(48.0),
                     ..default()
                 },
