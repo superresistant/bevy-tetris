@@ -66,6 +66,9 @@ pub struct ClearInfo {
     pub spin: Spin,
     /// Back-to-back bonus applied to this clear.
     pub b2b: bool,
+    /// Consecutive difficult clears (tetris / T-spin) including this one;
+    /// 0 when this clear is not difficult.
+    pub streak: u32,
     /// Consecutive clears minus one (0 = first clear of a chain).
     pub combo: u32,
     pub perfect: bool,
@@ -194,6 +197,12 @@ fn kicks(kind: PieceType, from: u8, to: u8) -> Kicks {
     std::array::from_fn(|i| (a[i].0 - b[i].0, a[i].1 - b[i].1))
 }
 
+/// Back-to-back score multiplier in halves: x1, then +0.5 per consecutive
+/// difficult clear (x1.5, x2, x2.5 ...), capped at x4.
+pub fn b2b_multiplier_halves(streak: u32) -> u32 {
+    2 + streak.saturating_sub(1).min(6)
+}
+
 /// Guideline combo garbage, indexed by combo count (capped at the end).
 const COMBO_GARBAGE: [u32; 12] = [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 5];
 
@@ -214,7 +223,7 @@ pub struct Game {
     level: u32,
     /// -1 when no chain is running.
     combo: i32,
-    b2b: bool,
+    b2b_streak: u32,
     pending_garbage: u32,
     tick: u64,
     pieces: u32,
@@ -237,7 +246,7 @@ impl Game {
             lines: 0,
             level: 0,
             combo: -1,
-            b2b: false,
+            b2b_streak: 0,
             pending_garbage: 0,
             tick: 0,
             pieces: 0,
@@ -278,7 +287,7 @@ impl Game {
         u32::try_from(self.combo).ok()
     }
     pub fn back_to_back(&self) -> bool {
-        self.b2b
+        self.b2b_streak > 0
     }
     pub fn pending_garbage(&self) -> u32 {
         self.pending_garbage
@@ -586,15 +595,16 @@ impl Game {
             _ => 0,
         };
         let difficult = n == 4 || (n > 0 && spin != Spin::None);
-        let b2b = difficult && self.b2b;
         if n > 0 {
-            self.b2b = difficult;
+            self.b2b_streak = if difficult { self.b2b_streak + 1 } else { 0 };
             self.combo += 1;
         } else {
             self.combo = -1;
         }
         let combo = self.combo.max(0) as u32;
-        let mut points = if b2b { base * 3 / 2 } else { base };
+        let streak = if n > 0 && difficult { self.b2b_streak } else { 0 };
+        let b2b = streak >= 2;
+        let mut points = base * b2b_multiplier_halves(streak) / 2;
         if n > 0 {
             points += 50 * combo;
         }
@@ -616,6 +626,7 @@ impl Game {
                 rows,
                 spin,
                 b2b,
+                streak,
                 combo,
                 perfect,
                 points,
@@ -933,12 +944,22 @@ mod tests {
         assert!(c.b2b);
         assert_eq!(c.combo, 1);
         assert_eq!(c.points, 1200 + 50 + 3200);
+
+        // Third tetris in a row: x2, combo 2.
+        g.step(IDLE);
+        g.fill(&["#########.", "#########.", "#########.", "#########."]);
+        g.set_active(I);
+        g.place(7, 0, 1);
+        let c = cleared(&g.step(InputFrame(InputFrame::HARD_DROP))).unwrap();
+        assert_eq!((c.streak, c.combo), (3, 2));
+        assert_eq!(c.points, 1600 + 100 + 3200);
+        assert_eq!(b2b_multiplier_halves(20), 8, "capped at x4");
     }
 
     #[test]
     fn single_breaks_b2b_and_no_clear_breaks_combo() {
         let mut g = with_piece(I);
-        g.b2b = true;
+        g.b2b_streak = 1;
         g.combo = 3;
         g.fill(&["######....", "#........."]);
         g.place(6, -2, 0); // horizontal I fills cols 6-9 of row 0

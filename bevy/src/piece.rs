@@ -327,7 +327,7 @@ pub fn clear_label(info: &ClearInfo) -> String {
     .trim()
     .to_string();
     if info.b2b {
-        label = format!("B2B {label}");
+        label = format!("B2B x{} {label}", info.streak - 1);
     }
     if info.perfect {
         label.push_str("\nPERFECT CLEAR");
