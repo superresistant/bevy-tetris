@@ -29,7 +29,7 @@ impl SplitMix64 {
 pub fn entropy_seed() -> u64 {
     use std::time::{SystemTime, UNIX_EPOCH};
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    SplitMix64::new(nanos as u64 ^ (nanos >> 64) as u64).next_u64()
+    SplitMix64::new(nanos as u64).next_u64()
 }
 
 #[cfg(test)]

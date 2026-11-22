@@ -1,16 +1,10 @@
 use crate::color::Color;
-use glam::Vec2;
 
 pub const GRID_WIDTH_CELLS: i32 = 10;
 pub const VISIBLE_GRID_HEIGHT_CELLS: i32 = 20;
 /// Spawn buffer above the visible board.
 pub const HIDDEN_ROWS: i32 = 2;
 pub const GRID_HEIGHT_CELLS: i32 = VISIBLE_GRID_HEIGHT_CELLS + HIDDEN_ROWS;
-pub const CELL_SIZE: f32 = 40.0;
-
-pub const GHOST_PIECE_COLOR: Color = Color::srgba(0.2, 0.7, 0.9, 0.3);
-pub const BACKGROUND_COLOR: Color = Color::srgb(0.1, 0.1, 0.15);
-pub const BORDER_COLOR: Color = Color::srgb(0.3, 0.3, 0.4);
 
 /// 0 = empty, 1..=7 = I J L O S T Z, 8 = garbage.
 pub const PALETTE: [Color; 9] = [
@@ -43,40 +37,27 @@ pub enum PieceType {
 }
 
 impl PieceType {
-    /// Index into `PALETTE`. Slot 0 is reserved for the empty cell, so the
-    /// enum's discriminant (0..=6) is shifted to (1..=7).
+    pub const ALL: [PieceType; 7] = [
+        PieceType::I,
+        PieceType::J,
+        PieceType::L,
+        PieceType::O,
+        PieceType::S,
+        PieceType::T,
+        PieceType::Z,
+    ];
+
+    /// Index into `PALETTE` (slot 0 is the empty cell).
     pub fn palette_index(&self) -> u8 {
         *self as u8 + 1
     }
 
     /// Inverse of the enum discriminant (0..=6).
     pub fn from_index(index: u8) -> Option<PieceType> {
-        Some(match index {
-            0 => PieceType::I,
-            1 => PieceType::J,
-            2 => PieceType::L,
-            3 => PieceType::O,
-            4 => PieceType::S,
-            5 => PieceType::T,
-            6 => PieceType::Z,
-            _ => return None,
-        })
+        Self::ALL.get(index as usize).copied()
     }
 
     pub fn color(&self) -> Color {
         PALETTE[self.palette_index() as usize]
     }
-}
-
-/// Box-local cells of `piece_type` in SRS rotation state `rotation_state`.
-pub fn get_piece_shape_coords(piece_type: PieceType, rotation_state: u8) -> [(i32, i32); 4] {
-    crate::engine::shape(piece_type, rotation_state)
-}
-
-pub fn grid_to_world(grid_x: i32, grid_y: i32) -> Vec2 {
-    Vec2::new(
-        (grid_x as f32 - GRID_WIDTH_CELLS as f32 / 2.0 + 0.5) * CELL_SIZE,
-        (grid_y as f32 - GRID_HEIGHT_CELLS as f32 / 2.0 + 0.5) * CELL_SIZE
-            + HIDDEN_ROWS as f32 / 2.0 * CELL_SIZE,
-    )
 }

@@ -4,12 +4,10 @@
 //! a 1-byte tag followed by a fixed-layout payload (little-endian integers).
 
 use crate::game_config::{GRID_HEIGHT_CELLS, GRID_WIDTH_CELLS};
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 
 /// Bump on any incompatible protocol change. Peers with mismatched
 /// versions refuse to start a match.
-/// History: 1 = initial; 2 = added keepalive `Ping`; 3 = engine rules:
-/// `Active` is the SRS rotation-box origin, attacks up to 22 rows.
 pub const PROTOCOL_VERSION: u16 = 3;
 
 /// Number of cells in a full board snapshot (includes hidden rows).
@@ -17,6 +15,10 @@ pub const BOARD_CELL_COUNT: usize = (GRID_WIDTH_CELLS * GRID_HEIGHT_CELLS) as us
 
 /// Largest legal frame body; longer length prefixes are corrupt.
 pub const MAX_BODY_LEN: usize = 1 + BOARD_CELL_COUNT;
+
+/// Sanity bound applied to received garbage: the largest legal attack
+/// (T-spin triple 6 + back-to-back 1 + combo 5 + perfect clear 10).
+pub const MAX_GARBAGE_PER_MESSAGE: u8 = 22;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WireMsg {
@@ -27,7 +29,7 @@ pub enum WireMsg {
     /// Full own-board snapshot (`BOARD_CELL_COUNT` bytes, 0 = empty).
     Board { cells: Vec<u8> },
     /// Own active piece: type discriminant, SRS rotation state, box origin.
-    Active { piece: u8, rotation: u8, x: i8, y: i8 },
+    Active { kind: u8, rot: u8, x: i8, y: i8 },
     /// Garbage lines sent to the opponent.
     Garbage { lines: u8 },
     /// Own score/level for the opponent's HUD.
@@ -90,8 +92,8 @@ fn encode_body(msg: &WireMsg) -> Vec<u8> {
             b.extend_from_slice(cells);
             b
         }
-        WireMsg::Active { piece, rotation, x, y } => {
-            vec![TAG_ACTIVE, *piece, *rotation, *x as u8, *y as u8]
+        WireMsg::Active { kind, rot, x, y } => {
+            vec![TAG_ACTIVE, *kind, *rot, *x as u8, *y as u8]
         }
         WireMsg::Garbage { lines } => vec![TAG_GARBAGE, *lines],
         WireMsg::Score { points, level } => {
@@ -127,8 +129,8 @@ fn decode_body(body: &[u8]) -> Result<WireMsg, ProtocolError> {
         TAG_ACTIVE => {
             let bytes: [u8; 4] = payload.try_into().map_err(|_| bad(tag))?;
             Ok(WireMsg::Active {
-                piece: bytes[0],
-                rotation: bytes[1],
+                kind: bytes[0],
+                rot: bytes[1],
                 x: bytes[2] as i8,
                 y: bytes[3] as i8,
             })
@@ -194,32 +196,10 @@ pub fn decode_frame(buf: &[u8]) -> Result<Option<(WireMsg, usize)>, ProtocolErro
     Ok(Some((msg, 2 + body_len)))
 }
 
-/// Sanity bound applied to received garbage: the largest legal attack
-/// (T-spin triple 6 + back-to-back 1 + combo 5 + perfect clear 10).
-pub const MAX_GARBAGE_PER_MESSAGE: u8 = 22;
-/// Cap on accumulated unapplied garbage; bounds hostile or buggy peers.
-pub const MAX_PENDING_GARBAGE: u32 = crate::engine::MAX_PENDING_GARBAGE;
-
 /// Blocking framed write.
 pub fn write_msg<W: Write>(writer: &mut W, msg: &WireMsg) -> io::Result<()> {
     writer.write_all(&encode_frame(msg))?;
     writer.flush()
-}
-
-/// Blocking framed read. Malformed frames surface as `InvalidData`.
-pub fn read_msg<R: Read>(reader: &mut R) -> io::Result<WireMsg> {
-    let mut len_bytes = [0u8; 2];
-    reader.read_exact(&mut len_bytes)?;
-    let body_len = u16::from_le_bytes(len_bytes) as usize;
-    if body_len > MAX_BODY_LEN {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            ProtocolError::OversizedFrame(body_len).to_string(),
-        ));
-    }
-    let mut body = vec![0u8; body_len];
-    reader.read_exact(&mut body)?;
-    decode_body(&body).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))
 }
 
 #[cfg(test)]
@@ -231,7 +211,7 @@ mod tests {
             WireMsg::Hello { version: PROTOCOL_VERSION },
             WireMsg::Start { seed: 0xDEAD_BEEF_CAFE_F00D },
             WireMsg::Board { cells: (0..BOARD_CELL_COUNT).map(|i| (i % 9) as u8).collect() },
-            WireMsg::Active { piece: 6, rotation: 3, x: -1, y: 21 },
+            WireMsg::Active { kind: 6, rot: 3, x: -1, y: 21 },
             WireMsg::Garbage { lines: 4 },
             WireMsg::Score { points: 123_456, level: 9 },
             WireMsg::TopOut,
@@ -272,32 +252,28 @@ mod tests {
 
     #[test]
     fn decode_rejects_unknown_tag_and_bad_lengths() {
-        // Unknown tag.
         let frame = [1u8, 0, 99];
         assert_eq!(decode_frame(&frame), Err(ProtocolError::UnknownTag(99)));
-        // Hello with truncated payload.
-        let frame = [2u8, 0, super::TAG_HELLO, 1];
+        let frame = [2u8, 0, TAG_HELLO, 1];
         assert!(matches!(decode_frame(&frame), Err(ProtocolError::BadLength { .. })));
-        // Board with wrong cell count.
-        let mut frame = vec![3u8, 0, super::TAG_BOARD, 1, 1];
-        frame[0] = 3; // body = tag + 2 cells
+        let frame = [3u8, 0, TAG_BOARD, 1, 1]; // body = tag + 2 cells
         assert!(matches!(decode_frame(&frame), Err(ProtocolError::BadLength { .. })));
-        // Oversized length prefix.
         let frame = (u16::MAX).to_le_bytes();
         assert!(matches!(decode_frame(&frame), Err(ProtocolError::OversizedFrame(_))));
     }
 
     #[test]
-    fn io_helpers_roundtrip_over_a_buffer() {
+    fn write_msg_frames_decode_in_order() {
         let mut buf: Vec<u8> = Vec::new();
         for msg in all_messages() {
             write_msg(&mut buf, &msg).unwrap();
         }
-        let mut cursor = std::io::Cursor::new(buf);
+        let mut rest = &buf[..];
         for expected in all_messages() {
-            assert_eq!(read_msg(&mut cursor).unwrap(), expected);
+            let (msg, consumed) = decode_frame(rest).unwrap().unwrap();
+            assert_eq!(msg, expected);
+            rest = &rest[consumed..];
         }
-        // Stream exhausted -> UnexpectedEof.
-        assert_eq!(read_msg(&mut cursor).unwrap_err().kind(), std::io::ErrorKind::UnexpectedEof);
+        assert!(rest.is_empty());
     }
 }

@@ -1,25 +1,22 @@
 use bevy::prelude::*;
-use bevy::state::prelude::{NextState, OnEnter, OnExit, in_state};
 
 use crate::game_config::KeyBindings;
-use crate::setup::despawn_all;
+use crate::setup::{despawn_all, format_key};
 use crate::state::AppState;
 use crate::ui_styles::*;
 
 #[derive(SystemSet, Debug, Hash, PartialEq, Eq, Clone)]
-pub enum OptionsMenuSystemSet {
+pub enum OptionsMenuSystemSets {
     Input,
     UpdateText,
 }
 
 #[derive(Component)]
-pub struct OptionsMenuUI;
+pub struct OptionsMenuUi;
 
+/// Index into `BINDINGS`.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
-pub struct BindingText(pub BindingAction);
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct BindingAction(usize);
+pub struct BindingText(usize);
 
 type Getter = fn(&KeyBindings) -> KeyCode;
 type Setter = fn(&mut KeyBindings, KeyCode);
@@ -42,16 +39,9 @@ const BINDINGS: &[(&str, Getter, Setter)] = &[
     ("Versus Lobby", |b| b.versus, |b, k| b.versus = k),
 ];
 
-impl BindingAction {
-    fn label(&self) -> &'static str {
-        BINDINGS[self.0].0
-    }
-    fn get_key(&self, bindings: &KeyBindings) -> KeyCode {
-        (BINDINGS[self.0].1)(bindings)
-    }
-    fn set_key(&self, bindings: &mut KeyBindings, key: KeyCode) {
-        (BINDINGS[self.0].2)(bindings, key);
-    }
+fn binding_line(i: usize, bindings: &KeyBindings) -> String {
+    let (label, get, _) = BINDINGS[i];
+    format!("{label}: {}", format_key(get(bindings)))
 }
 
 #[derive(Resource, Default)]
@@ -67,58 +57,30 @@ pub fn setup_options_menu(
 ) {
     commands.insert_resource(OptionsMenuState::default());
 
-    commands
-        .spawn((
-            Node {
+    commands.spawn((screen_root(12.0), OptionsMenuUi)).with_children(|parent| {
+        parent.spawn((Text::new("Options"), heading_style(&asset_server)));
+
+        parent
+            .spawn(Node {
                 flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                row_gap: Val::Px(12.0),
+                padding: UiRect::all(Val::Px(12.0)),
+                width: Val::Percent(40.0),
+                row_gap: Val::Px(4.0),
                 ..default()
-            },
-            OptionsMenuUI,
-        ))
-        .with_children(|parent| {
-            let (title_font, title_color) = heading_style(&asset_server);
-            parent.spawn((Text("Options".into()), title_font, title_color));
+            })
+            .with_children(|options_parent| {
+                for i in 0..BINDINGS.len() {
+                    options_parent.spawn((
+                        Text(binding_line(i, &bindings)),
+                        body_style(&asset_server),
+                        Node { width: Val::Percent(100.0), height: Val::Px(32.0), ..default() },
+                        BindingText(i),
+                    ));
+                }
+            });
 
-            parent
-                .spawn((Node {
-                    flex_direction: FlexDirection::Column,
-                    padding: UiRect::all(Val::Px(12.0)),
-                    width: Val::Percent(40.0),
-                    row_gap: Val::Px(4.0),
-                    ..default()
-                },))
-                .with_children(|options_parent| {
-                    let (body_font, body_color) = body_style(&asset_server);
-                    for idx in 0..BINDINGS.len() {
-                        let action = BindingAction(idx);
-                        options_parent.spawn((
-                            Text(format!("{}: {:?}", action.label(), action.get_key(&bindings))),
-                            body_font.clone(),
-                            body_color,
-                            Node {
-                                width: Val::Percent(100.0),
-                                height: Val::Px(32.0),
-                                justify_content: JustifyContent::SpaceBetween,
-                                align_items: AlignItems::Center,
-                                ..default()
-                            },
-                            BindingText(action),
-                        ));
-                    }
-                });
-
-            let (caption_font, caption_color) = caption_style(&asset_server);
-            parent.spawn((
-                Text("Enter to rebind, Esc to return".into()),
-                caption_font,
-                caption_color,
-            ));
-        });
+        parent.spawn((Text::new("Enter to rebind, Esc to return"), caption_style(&asset_server)));
+    });
 }
 
 pub fn teardown_options_menu(mut commands: Commands) {
@@ -127,35 +89,35 @@ pub fn teardown_options_menu(mut commands: Commands) {
 
 pub fn options_menu_input(
     mut state: ResMut<OptionsMenuState>,
-    keyboard_input: Res<ButtonInput<KeyCode>>,
+    keys: Res<ButtonInput<KeyCode>>,
     mut bindings: ResMut<KeyBindings>,
     mut next_state: ResMut<NextState<AppState>>,
     mut query: Query<(&BindingText, &mut TextColor)>,
 ) {
-    if keyboard_input.just_pressed(KeyCode::Escape) {
+    if keys.just_pressed(KeyCode::Escape) {
         next_state.set(AppState::MainMenu);
         return;
     }
 
     if state.awaiting {
-        if let Some(key) = keyboard_input.get_just_pressed().next().copied() {
-            BindingAction(state.selected).set_key(&mut bindings, key);
+        if let Some(key) = keys.get_just_pressed().next().copied() {
+            (BINDINGS[state.selected].2)(&mut bindings, key);
             state.awaiting = false;
         }
     } else {
-        if keyboard_input.just_pressed(KeyCode::ArrowDown) {
+        if keys.just_pressed(KeyCode::ArrowDown) {
             state.selected = (state.selected + 1) % BINDINGS.len();
         }
-        if keyboard_input.just_pressed(KeyCode::ArrowUp) {
+        if keys.just_pressed(KeyCode::ArrowUp) {
             state.selected = state.selected.checked_sub(1).unwrap_or(BINDINGS.len() - 1);
         }
-        if keyboard_input.just_pressed(KeyCode::Enter) {
+        if keys.just_pressed(KeyCode::Enter) {
             state.awaiting = true;
         }
     }
 
     for (binding, mut color) in &mut query {
-        color.0 = if binding.0.0 == state.selected {
+        color.0 = if binding.0 == state.selected {
             if state.awaiting { Color::srgb(1.0, 0.4, 0.0) } else { Color::srgb(1.0, 1.0, 0.0) }
         } else {
             Color::WHITE
@@ -167,11 +129,8 @@ pub fn update_binding_texts(
     bindings: Res<KeyBindings>,
     mut query: Query<(&BindingText, &mut Text)>,
 ) {
-    if !bindings.is_changed() {
-        return;
-    }
     for (binding, mut text) in &mut query {
-        **text = format!("{}: {:?}", binding.0.label(), binding.0.get_key(&bindings));
+        **text = binding_line(binding.0, &bindings);
     }
 }
 
@@ -181,16 +140,21 @@ impl Plugin for OptionsMenuPlugin {
     fn build(&self, app: &mut App) {
         app.configure_sets(
             Update,
-            (OptionsMenuSystemSet::Input, OptionsMenuSystemSet::UpdateText)
+            (OptionsMenuSystemSets::Input, OptionsMenuSystemSets::UpdateText)
                 .chain()
                 .run_if(in_state(AppState::OptionsMenu)),
         )
         .add_systems(OnEnter(AppState::OptionsMenu), setup_options_menu)
-        .add_systems(Update, options_menu_input.in_set(OptionsMenuSystemSet::Input))
-        .add_systems(Update, update_binding_texts.in_set(OptionsMenuSystemSet::UpdateText))
+        .add_systems(Update, options_menu_input.in_set(OptionsMenuSystemSets::Input))
+        .add_systems(
+            Update,
+            update_binding_texts
+                .run_if(resource_changed::<KeyBindings>)
+                .in_set(OptionsMenuSystemSets::UpdateText),
+        )
         .add_systems(
             OnExit(AppState::OptionsMenu),
-            (despawn_all::<OptionsMenuUI>, teardown_options_menu),
+            (despawn_all::<OptionsMenuUi>, teardown_options_menu),
         );
     }
 }

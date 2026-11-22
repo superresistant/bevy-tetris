@@ -9,17 +9,15 @@
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::state::prelude::{NextState, OnEnter, State, in_state};
 use rand::Rng;
 
 use crate::board::Playfield;
-use crate::events::{ForfeitEvent, OutgoingGarbageEvent, RematchPressedEvent};
+use crate::events::{Forfeit, OutgoingGarbage, RematchPressed};
 use crate::piece::ActivePiece;
 use crate::score::{Level, Score};
 use crate::state::{AppState, GameMode};
-use tetris_core::net::{
-    BOARD_CELL_COUNT, MAX_GARBAGE_PER_MESSAGE, MAX_PENDING_GARBAGE, PROTOCOL_VERSION, WireMsg,
-};
+use tetris_core::engine::MAX_PENDING_GARBAGE;
+use tetris_core::net::{BOARD_CELL_COUNT, MAX_GARBAGE_PER_MESSAGE, PROTOCOL_VERSION, WireMsg};
 
 pub const DEFAULT_PORT: u16 = 7878;
 
@@ -56,7 +54,7 @@ pub struct LastHostPort(pub Option<u16>);
 #[derive(Resource, Debug, Default)]
 pub struct PendingGarbage(pub u32);
 
-/// Seed for the next `game_reset_and_setup`; `Some` only when a versus
+/// Seed for the next `setup::start_run`; `Some` only when a versus
 /// match is starting so both players share a piece sequence.
 #[derive(Resource, Debug, Default)]
 pub struct NextQueueSeed(pub Option<u64>);
@@ -72,8 +70,8 @@ pub struct OpponentBoard {
 
 #[derive(Debug, Clone, Copy)]
 pub struct OpponentActive {
-    pub piece: u8,
-    pub rotation: u8,
+    pub kind: u8,
+    pub rot: u8,
     pub x: i8,
     pub y: i8,
 }
@@ -194,9 +192,9 @@ impl Plugin for NetPlugin {
             .init_resource::<VersusResult>()
             .init_resource::<RematchState>()
             .init_resource::<AutoConnect>()
-            .add_message::<ForfeitEvent>()
-            .add_message::<RematchPressedEvent>()
-            .add_message::<OutgoingGarbageEvent>()
+            .add_message::<Forfeit>()
+            .add_message::<RematchPressed>()
+            .add_message::<OutgoingGarbage>()
             .add_message::<NetConnected>()
             .add_message::<WireIn>()
             .add_message::<NetDisconnected>()
@@ -232,51 +230,70 @@ impl Plugin for NetPlugin {
     }
 }
 
-/// Everything that resets when a versus match starts. Bundled as a
-/// `SystemParam` so the handshake, rematch, and disconnect systems share
-/// one `begin` implementation.
+/// Per-match versus state: `begin` (handshake, rematch) and the reset on
+/// leaving to the menu.
 #[derive(SystemParam)]
 pub struct MatchLifecycle<'w> {
     seed: ResMut<'w, NextQueueSeed>,
     mode: ResMut<'w, GameMode>,
     opponent: ResMut<'w, OpponentBoard>,
-    garbage: ResMut<'w, PendingGarbage>,
+    inbox: ResMut<'w, PendingGarbage>,
     result: ResMut<'w, VersusResult>,
     rematch: ResMut<'w, RematchState>,
     next_state: ResMut<'w, NextState<AppState>>,
 }
 
 impl MatchLifecycle<'_> {
-    fn begin(&mut self, seed: u64) {
-        self.seed.0 = Some(seed);
-        *self.mode = GameMode::Versus;
+    fn reset(&mut self, seed: Option<u64>, mode: GameMode) {
+        self.seed.0 = seed;
+        *self.mode = mode;
         self.opponent.reset();
-        self.garbage.0 = 0;
+        self.inbox.0 = 0;
         self.result.0 = None;
         *self.rematch = RematchState::default();
+    }
+
+    fn begin(&mut self, seed: u64) {
+        self.reset(Some(seed), GameMode::Versus);
         self.next_state.set(AppState::Playing);
         info!("versus: starting match with seed {seed}");
     }
 }
 
-/// Re-listen after a pre-match peer failure so the host does not have to
-/// navigate back and press H again.
-fn try_rehost(session: &mut NetSession, phase: &mut NetPhase, last_port: &LastHostPort) -> bool {
-    let Some(port) = last_port.0 else {
-        return false;
-    };
+/// Listens on `port` (lobby H, `--host`, or re-listen after a pre-match
+/// peer failure). Returns whether the listener is up.
+pub fn start_hosting(
+    session: &mut NetSession,
+    phase: &mut NetPhase,
+    last_port: &mut LastHostPort,
+    port: u16,
+) -> bool {
     match transport::start_host(port, TransportConfig::default()) {
         Ok((new_session, addr)) => {
             session.0 = Some(new_session);
             *phase = NetPhase::Listening { port: addr.port() };
-            info!("versus: re-hosting on {addr}");
+            last_port.0 = Some(addr.port());
+            info!("versus: hosting on {addr}");
             true
         }
         Err(e) => {
-            *phase = NetPhase::Error(format!("Cannot re-listen on port {port}: {e}"));
+            *phase = NetPhase::Error(format!("Cannot listen on port {port}: {e}"));
             false
         }
     }
+}
+
+/// Re-listen on the last hosted port so the host does not have to
+/// navigate back and press H again.
+fn try_rehost(
+    session: &mut NetSession,
+    phase: &mut NetPhase,
+    last_port: &mut LastHostPort,
+) -> bool {
+    let Some(port) = last_port.0 else {
+        return false;
+    };
+    start_hosting(session, phase, last_port, port)
 }
 
 fn pump_transport(
@@ -330,7 +347,7 @@ fn handle_handshake(
     mut wire_in: MessageReader<WireIn>,
     mut session_res: ResMut<NetSession>,
     mut phase: ResMut<NetPhase>,
-    last_port: Res<LastHostPort>,
+    mut last_port: ResMut<LastHostPort>,
     state: Res<State<AppState>>,
     mut lifecycle: MatchLifecycle,
 ) {
@@ -340,9 +357,6 @@ fn handle_handshake(
         }
         match event.msg {
             WireMsg::Hello { version } => {
-                if session_res.0.is_none() {
-                    continue;
-                }
                 if version != PROTOCOL_VERSION {
                     warn!("versus: protocol mismatch (peer {version}, us {PROTOCOL_VERSION})");
                     if let Some(s) = session_res.0.take() {
@@ -353,7 +367,7 @@ fn handle_handshake(
                     ));
                     // Host: go straight back to listening for a valid peer.
                     if matches!(state.get(), AppState::VersusLobby) {
-                        try_rehost(&mut session_res, &mut phase, &last_port);
+                        try_rehost(&mut session_res, &mut phase, &mut last_port);
                     }
                     continue;
                 }
@@ -394,7 +408,7 @@ fn apply_gameplay_messages(
     mut wire_in: MessageReader<WireIn>,
     session_res: Res<NetSession>,
     mut opponent: ResMut<OpponentBoard>,
-    mut garbage: ResMut<PendingGarbage>,
+    mut inbox: ResMut<PendingGarbage>,
     mut rematch: ResMut<RematchState>,
 ) {
     let current = current_session_id(&session_res);
@@ -404,9 +418,8 @@ fn apply_gameplay_messages(
         }
         match &event.msg {
             WireMsg::Board { cells } => opponent.cells.clone_from(cells),
-            WireMsg::Active { piece, rotation, x, y } => {
-                opponent.active =
-                    Some(OpponentActive { piece: *piece, rotation: *rotation, x: *x, y: *y });
+            WireMsg::Active { kind, rot, x, y } => {
+                opponent.active = Some(OpponentActive { kind: *kind, rot: *rot, x: *x, y: *y });
             }
             WireMsg::Score { points, level } => {
                 opponent.points = *points;
@@ -415,8 +428,8 @@ fn apply_gameplay_messages(
             WireMsg::Garbage { lines } => {
                 // Sanity caps: bounds hostile or buggy peers.
                 let lines = (*lines).min(MAX_GARBAGE_PER_MESSAGE) as u32;
-                garbage.0 = (garbage.0 + lines).min(MAX_PENDING_GARBAGE);
-                info!("versus: incoming garbage x{lines} (pending {})", garbage.0);
+                inbox.0 = (inbox.0 + lines).min(MAX_PENDING_GARBAGE);
+                info!("versus: incoming garbage x{lines} (pending {})", inbox.0);
             }
             WireMsg::RematchReady => rematch.remote_ready = true,
             _ => {}
@@ -425,7 +438,7 @@ fn apply_gameplay_messages(
 }
 
 /// Peer lost. While playing that is a win; if we already lost in the same
-/// instant (both toppped out within one round-trip), it is a draw.
+/// instant (both topped out within one round-trip), it is a draw.
 fn handle_top_out(
     mut wire_in: MessageReader<WireIn>,
     session_res: Res<NetSession>,
@@ -463,7 +476,7 @@ fn handle_disconnect(
     mut disconnected: MessageReader<NetDisconnected>,
     mut session_res: ResMut<NetSession>,
     mut phase: ResMut<NetPhase>,
-    last_port: Res<LastHostPort>,
+    mut last_port: ResMut<LastHostPort>,
     mode: Res<GameMode>,
     state: Res<State<AppState>>,
     mut result: ResMut<VersusResult>,
@@ -492,7 +505,7 @@ fn handle_disconnect(
         }
         // Pre-match failure while hosting: just listen again.
         AppState::VersusLobby if was_host => {
-            if !try_rehost(&mut session_res, &mut phase, &last_port) {
+            if !try_rehost(&mut session_res, &mut phase, &mut last_port) {
                 *phase = NetPhase::Error(reason);
             } else {
                 rematch.peer_gone = false;
@@ -519,8 +532,8 @@ fn send_local_state(
     }
     if let Ok(piece) = active.single() {
         session.send(WireMsg::Active {
-            piece: piece.piece_type as u8,
-            rotation: piece.rotation_state,
+            kind: piece.kind as u8,
+            rot: piece.rot,
             x: piece.grid_pos.x as i8,
             y: piece.grid_pos.y as i8,
         });
@@ -530,25 +543,22 @@ fn send_local_state(
     }
 }
 
-/// Forwards garbage computed at lock time (after the offset rule) to the
-/// peer. The amount is decided by the engine (`GameEvent::Attack`).
+/// Sends the engine's attack garbage (`GameEvent::Attack`) to the peer.
 fn forward_outgoing_garbage(
     session: Res<NetSession>,
-    mut outgoing: MessageReader<OutgoingGarbageEvent>,
+    mut outgoing: MessageReader<OutgoingGarbage>,
 ) {
     let Some(session) = session.0.as_ref() else {
         return;
     };
     for event in outgoing.read() {
-        if event.lines > 0 {
-            session.send(WireMsg::Garbage { lines: event.lines });
-            info!("versus: sent garbage x{}", event.lines);
-        }
+        session.send(WireMsg::Garbage { lines: event.lines });
+        info!("versus: sent garbage x{}", event.lines);
     }
 }
 
 fn handle_forfeit(
-    mut forfeit: MessageReader<ForfeitEvent>,
+    mut forfeit: MessageReader<Forfeit>,
     session: Res<NetSession>,
     mut result: ResMut<VersusResult>,
     mut next_state: ResMut<NextState<AppState>>,
@@ -584,7 +594,7 @@ fn announce_local_loss(
 /// Rematch handshake: both peers press R; once both are ready the host
 /// picks a new seed and sends `Start`, the client starts on receipt.
 fn handle_rematch(
-    mut pressed: MessageReader<RematchPressedEvent>,
+    mut pressed: MessageReader<RematchPressed>,
     session_res: Res<NetSession>,
     // RematchState is accessed through `lifecycle` -- adding a separate
     // `ResMut<RematchState>` here is a B0002 conflict.
@@ -614,23 +624,13 @@ fn handle_rematch(
 fn teardown_net(
     mut session: ResMut<NetSession>,
     mut phase: ResMut<NetPhase>,
-    mut mode: ResMut<GameMode>,
-    mut opponent: ResMut<OpponentBoard>,
-    mut garbage: ResMut<PendingGarbage>,
-    mut seed: ResMut<NextQueueSeed>,
-    mut result: ResMut<VersusResult>,
-    mut rematch: ResMut<RematchState>,
+    mut lifecycle: MatchLifecycle,
 ) {
     if let Some(s) = session.0.take() {
         s.close();
     }
     *phase = NetPhase::Idle;
-    *mode = GameMode::Solo;
-    opponent.reset();
-    garbage.0 = 0;
-    seed.0 = None;
-    result.0 = None;
-    *rematch = RematchState::default();
+    lifecycle.reset(None, GameMode::Solo);
 }
 
 #[cfg(test)]

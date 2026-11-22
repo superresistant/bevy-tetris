@@ -4,10 +4,10 @@
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
-use bevy::state::prelude::{NextState, OnEnter, OnExit, in_state};
 
 use crate::net::{
-    AutoConnect, AutoConnectCmd, DEFAULT_PORT, LastHostPort, NetPhase, NetSession, transport,
+    AutoConnect, AutoConnectCmd, DEFAULT_PORT, LastHostPort, NetPhase, NetSession, start_hosting,
+    transport,
 };
 use crate::setup::despawn_all;
 use crate::state::AppState;
@@ -15,7 +15,7 @@ use crate::ui_styles::*;
 use transport::TransportConfig;
 
 #[derive(Component)]
-pub struct VersusLobbyUI;
+pub struct VersusLobbyUi;
 
 #[derive(Component)]
 struct LobbyStatusText;
@@ -55,7 +55,7 @@ impl Plugin for VersusLobbyPlugin {
                     .run_if(in_state(AppState::VersusLobby)),
             )
             .add_systems(Update, apply_auto_connect.run_if(in_state(AppState::MainMenu)))
-            .add_systems(OnExit(AppState::VersusLobby), despawn_all::<VersusLobbyUI>);
+            .add_systems(OnExit(AppState::VersusLobby), despawn_all::<VersusLobbyUi>);
     }
 }
 
@@ -65,57 +65,20 @@ fn setup_lobby(
     mut focus: ResMut<LobbyFocus>,
 ) {
     *focus = LobbyFocus::Choosing;
-    commands
-        .spawn((
-            Node {
-                flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                row_gap: Val::Px(18.0),
-                ..default()
-            },
-            VersusLobbyUI,
-        ))
-        .with_children(|parent| {
-            let (font, color) = heading_style(&asset_server);
-            parent.spawn((Text("Versus".into()), font, color));
-
-            let (font, color) = body_style(&asset_server);
-            parent.spawn((
-                Text(format!("Press H to host on port {DEFAULT_PORT}")),
-                font.clone(),
-                color,
-            ));
-            parent.spawn((Text("Press J to edit the address, Enter to join".into()), font, color));
-
-            let (font, color) = subtitle_style(&asset_server);
-            parent.spawn((Text(String::new()), font, color, LobbyAddressText));
-
-            let (font, color) = body_style(&asset_server);
-            parent.spawn((Text(String::new()), font, color, LobbyStatusText));
-
-            let (font, color) = caption_style(&asset_server);
-            parent.spawn((Text("Esc: back".into()), font, color));
-        });
-}
-
-fn start_hosting(
-    session: &mut NetSession,
-    phase: &mut NetPhase,
-    last_port: &mut LastHostPort,
-    port: u16,
-) {
-    match transport::start_host(port, TransportConfig::default()) {
-        Ok((new_session, addr)) => {
-            session.0 = Some(new_session);
-            *phase = NetPhase::Listening { port: addr.port() };
-            last_port.0 = Some(addr.port());
-            info!("versus: hosting on {addr}");
-        }
-        Err(e) => *phase = NetPhase::Error(format!("Cannot listen on port {port}: {e}")),
-    }
+    commands.spawn((screen_root(18.0), VersusLobbyUi)).with_children(|parent| {
+        parent.spawn((Text::new("Versus"), heading_style(&asset_server)));
+        parent.spawn((
+            Text(format!("Press H to host on port {DEFAULT_PORT}")),
+            body_style(&asset_server),
+        ));
+        parent.spawn((
+            Text::new("Press J to edit the address, Enter to join"),
+            body_style(&asset_server),
+        ));
+        parent.spawn((Text::default(), subtitle_style(&asset_server), LobbyAddressText));
+        parent.spawn((Text::default(), body_style(&asset_server), LobbyStatusText));
+        parent.spawn((Text::new("Esc: back"), caption_style(&asset_server)));
+    });
 }
 
 fn start_joining(session: &mut NetSession, phase: &mut NetPhase, addr: &str) {
@@ -125,7 +88,7 @@ fn start_joining(session: &mut NetSession, phase: &mut NetPhase, addr: &str) {
 }
 
 fn handle_lobby_input(
-    keyboard: Res<ButtonInput<KeyCode>>,
+    keys: Res<ButtonInput<KeyCode>>,
     mut focus: ResMut<LobbyFocus>,
     mut session: ResMut<NetSession>,
     mut phase: ResMut<NetPhase>,
@@ -133,7 +96,7 @@ fn handle_lobby_input(
     address: Res<JoinAddress>,
     mut next_state: ResMut<NextState<AppState>>,
 ) {
-    if keyboard.just_pressed(KeyCode::Escape) {
+    if keys.just_pressed(KeyCode::Escape) {
         match *focus {
             LobbyFocus::EditingAddress => *focus = LobbyFocus::Choosing,
             LobbyFocus::Choosing => {
@@ -153,13 +116,13 @@ fn handle_lobby_input(
         return;
     }
     let busy = matches!(*phase, NetPhase::Listening { .. } | NetPhase::Connecting { .. });
-    if keyboard.just_pressed(KeyCode::KeyH) && !busy {
+    if keys.just_pressed(KeyCode::KeyH) && !busy {
         start_hosting(&mut session, &mut phase, &mut last_port, DEFAULT_PORT);
     }
-    if keyboard.just_pressed(KeyCode::KeyJ) && !busy {
+    if keys.just_pressed(KeyCode::KeyJ) && !busy {
         *focus = LobbyFocus::EditingAddress;
     }
-    if keyboard.just_pressed(KeyCode::Enter) && !busy {
+    if keys.just_pressed(KeyCode::Enter) && !busy {
         start_joining(&mut session, &mut phase, &address.0);
     }
 }
@@ -192,7 +155,7 @@ fn edit_join_address(
                 address.0.pop();
             }
             Key::Enter if !address.0.is_empty() => {
-                start_joining(&mut session, &mut phase, &address.0.clone());
+                start_joining(&mut session, &mut phase, &address.0);
                 *focus = LobbyFocus::Choosing;
             }
             _ => {}
@@ -201,6 +164,9 @@ fn edit_join_address(
 }
 
 fn update_status_text(phase: Res<NetPhase>, mut query: Query<&mut Text, With<LobbyStatusText>>) {
+    // In-system check, not `run_if(resource_changed)`: `--host` sets the
+    // phase while the lobby is not yet active, and a run condition would
+    // consume that change before the status text exists.
     if !phase.is_changed() {
         return;
     }
@@ -244,7 +210,7 @@ fn apply_auto_connect(
     };
     match cmd {
         AutoConnectCmd::Host { port } => {
-            start_hosting(&mut session, &mut phase, &mut last_port, port)
+            start_hosting(&mut session, &mut phase, &mut last_port, port);
         }
         AutoConnectCmd::Join { addr } => {
             address.0 = addr.clone();

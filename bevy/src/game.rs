@@ -1,18 +1,17 @@
 //! Bevy bridge to the `tetris_core` rules engine: samples keys into
 //! `InputFrame`s, steps the engine at a fixed 60 Hz, republishes its
 //! events as `EngineEvent` messages, and keeps the ECS mirrors
-//! (`Playfield`, `Score`, `Level`, `LinesCleared`, `HeldPiece`) in sync.
+//! (`Playfield`, `Score`, `Level`, `HeldPiece`) in sync.
 
 use bevy::prelude::*;
-use bevy::state::prelude::{NextState, OnEnter, in_state};
 use tetris_core::engine::{Game, GameEvent, InputFrame, TICKS_PER_SECOND};
 
 use crate::board::Playfield;
-use crate::events::{EngineEvent, OutgoingGarbageEvent};
+use crate::events::{EngineEvent, OutgoingGarbage};
 use crate::game_config::KeyBindings;
 use crate::net::PendingGarbage;
 use crate::piece::HeldPiece;
-use crate::score::{Level, LinesCleared, Score};
+use crate::score::{Level, Score};
 use crate::state::AppState;
 
 /// The authoritative local game.
@@ -49,6 +48,10 @@ impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Engine>()
             .init_resource::<TickClock>()
+            .init_resource::<Playfield>()
+            .init_resource::<Score>()
+            .init_resource::<Level>()
+            .init_resource::<HeldPiece>()
             .add_message::<EngineEvent>()
             .configure_sets(
                 Update,
@@ -99,7 +102,7 @@ pub fn step_engine(
     mut clock: ResMut<TickClock>,
     mut inbox: ResMut<PendingGarbage>,
     mut events_out: MessageWriter<EngineEvent>,
-    mut garbage_out: MessageWriter<OutgoingGarbageEvent>,
+    mut garbage_out: MessageWriter<OutgoingGarbage>,
     mut next_state: ResMut<NextState<AppState>>,
 ) {
     if inbox.0 > 0 {
@@ -119,7 +122,7 @@ pub fn step_engine(
             match &event {
                 GameEvent::Attack { lines } => {
                     garbage_out
-                        .write(OutgoingGarbageEvent { lines: (*lines).min(u8::MAX as u32) as u8 });
+                        .write(OutgoingGarbage { lines: (*lines).min(u8::MAX as u32) as u8 });
                 }
                 GameEvent::GameOver { reason } => {
                     info!("Game over: {reason:?}");
@@ -145,18 +148,12 @@ pub fn sync_mirrors(
     mut playfield: ResMut<Playfield>,
     mut score: ResMut<Score>,
     mut level: ResMut<Level>,
-    mut lines: ResMut<LinesCleared>,
     mut held: ResMut<HeldPiece>,
 ) {
     if playfield.cells != engine.board().cells {
         playfield.0 = engine.board().clone();
     }
-    score.set_if_neq(Score {
-        points: engine.score(),
-        combo: engine.combo(),
-        back_to_back: engine.back_to_back(),
-    });
+    score.set_if_neq(Score { points: engine.score(), combo: engine.combo() });
     level.set_if_neq(Level(engine.level()));
-    lines.set_if_neq(LinesCleared(engine.lines()));
-    held.set_if_neq(HeldPiece { piece_type: engine.hold_piece() });
+    held.set_if_neq(HeldPiece { kind: engine.hold_piece() });
 }

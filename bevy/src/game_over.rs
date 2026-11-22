@@ -2,16 +2,16 @@
 //! solo records. Restart input lives in `input::handle_game_over_input`.
 
 use bevy::prelude::*;
-use bevy::state::prelude::{OnEnter, OnExit, in_state};
 
+use crate::game_config::KeyBindings;
 use crate::net::{VersusOutcome, VersusResult};
 use crate::score::{Records, RunSummary, finish_run, group_digits};
-use crate::setup::despawn_all;
+use crate::setup::{despawn_all, format_key};
 use crate::state::{AppState, GameMode};
 use crate::ui_styles::*;
 
 #[derive(Component)]
-pub struct GameOverUI;
+pub struct GameOverUi;
 
 /// Texts that can change after spawn (a loss upgraded to a draw when the
 /// opponent's simultaneous top-out arrives, or a late disconnect).
@@ -27,7 +27,7 @@ impl Plugin for GameOverPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(AppState::GameOver), (finish_run, setup_game_over).chain())
             .add_systems(Update, refresh_versus_outcome.run_if(in_state(AppState::GameOver)))
-            .add_systems(OnExit(AppState::GameOver), despawn_all::<GameOverUI>);
+            .add_systems(OnExit(AppState::GameOver), despawn_all::<GameOverUi>);
     }
 }
 
@@ -117,8 +117,7 @@ fn refresh_versus_outcome(
     }
 }
 
-/// Column widths; the solo table (label + 2 values) fits inside the 400 px
-/// playfield.
+/// Column widths; the solo table (label + 2 values) fits inside the playfield.
 const LABEL_WIDTH: f32 = 150.0;
 const VALUE_WIDTH: f32 = 110.0;
 
@@ -140,33 +139,31 @@ fn setup_game_over(
     mode: Res<GameMode>,
     result: Res<VersusResult>,
     summary: Res<RunSummary>,
+    bindings: Res<KeyBindings>,
 ) {
     // In versus, `announce_local_loss` (net.rs) may fill the result later in
     // this frame; an unset result reads as a loss and
     // `refresh_versus_outcome` corrects it.
     let (title, title_color, detail) = outcome_lines(*mode, &result, &summary);
-    let hint = match *mode {
-        GameMode::Solo => "R: Play again    Esc: Menu",
-        GameMode::Versus => "R: Rematch    Esc: Menu",
+    let restart = match *mode {
+        GameMode::Solo => "Play again",
+        GameMode::Versus => "Rematch",
     };
+    let hint = format!(
+        "{}: {restart}    {}: Menu",
+        format_key(bindings.restart),
+        format_key(bindings.back_to_menu)
+    );
     let style = |size, color| text_style(&asset_server, size, color);
     let rows = stat_rows(&summary);
     let solo = summary.previous.is_some();
 
     commands
         .spawn((
-            Node {
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                row_gap: Val::Px(14.0),
-                ..default()
-            },
+            screen_root(14.0),
             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
             GlobalZIndex(10),
-            GameOverUI,
+            GameOverUi,
         ))
         .with_children(|root| {
             root.spawn((Text(title.into()), style(72.0, title_color), GameOverHeadline));
@@ -217,6 +214,6 @@ fn setup_game_over(
                         });
                 }
             });
-            root.spawn((Text(hint.into()), style(22.0, COLOR_TEXT_SECONDARY)));
+            root.spawn((Text(hint), style(22.0, COLOR_TEXT_SECONDARY)));
         });
 }

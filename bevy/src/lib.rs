@@ -20,9 +20,6 @@ pub mod versus_lobby;
 pub mod versus_ui;
 
 use bevy::prelude::*;
-use bevy::state::app::AppExtStates;
-use bevy::state::prelude::{OnEnter, OnTransition, in_state};
-use board::Playfield;
 use effects::EffectsPlugin;
 use game::GamePlugin;
 use game_config::KeyBindings;
@@ -32,39 +29,25 @@ use menu::MenuPlugin;
 use net::NetPlugin;
 use options_menu::OptionsMenuPlugin;
 use pause::PausePlugin;
-use piece::{HeldPiece, PiecePlugin};
+use piece::PiecePlugin;
 use save::SaveFile;
-use score::{Level, LinesCleared, RunStats, RunSummary, Score, finish_run};
+use score::{RunStats, RunSummary, finish_run};
 use state::AppState;
 use ui::TetrisUiPlugin;
 use versus_lobby::VersusLobbyPlugin;
 use versus_ui::VersusUiPlugin;
 
-/// Builds the Bevy `App` instance. When `headless` is true, no window is created.
-pub fn build_app(headless: bool) -> App {
+pub fn build_app() -> App {
     let mut app = App::new();
     let window_plugin = WindowPlugin {
-        primary_window: if headless {
-            None
-        } else {
-            Some(Window {
-                title: "Bevy Tetris".to_string(),
-                resolution: (game_config::WINDOW_WIDTH as u32, game_config::WINDOW_HEIGHT as u32)
-                    .into(),
-                ..default()
-            })
-        },
+        primary_window: Some(Window {
+            title: "Bevy Tetris".to_string(),
+            resolution: (game_config::WINDOW_WIDTH, game_config::WINDOW_HEIGHT).into(),
+            ..default()
+        }),
         ..default()
     };
-
-    // `DefaultPlugins` already includes `StatesPlugin`; adding it again panics.
-    app.add_plugins(DefaultPlugins.set(window_plugin))
-        .init_state::<AppState>()
-        .init_resource::<HeldPiece>()
-        .init_resource::<Playfield>()
-        .init_resource::<Score>()
-        .init_resource::<Level>()
-        .init_resource::<LinesCleared>();
+    app.add_plugins(DefaultPlugins.set(window_plugin)).init_state::<AppState>();
 
     // Loaded before the first `OnEnter(MainMenu)`, which shows the records.
     let save_file = SaveFile::default_location();
@@ -75,46 +58,36 @@ pub fn build_app(headless: bool) -> App {
         .init_resource::<RunSummary>()
         .insert_resource(save_file);
 
-    app.add_systems(Startup, (setup::setup_game, setup::check_single_camera).chain());
+    app.add_systems(Startup, (setup::setup_scene, setup::check_single_camera).chain());
 
     app.add_systems(
         OnEnter(AppState::Playing),
         (setup::despawn_all::<setup::InputHintText>, score::show_score_level_ui),
     )
     .add_systems(OnEnter(AppState::MainMenu), score::hide_score_level_ui)
-    .add_systems(OnEnter(AppState::GameOver), (setup::teardown_game, score::hide_score_level_ui))
-    .add_systems(
-        OnTransition { exited: AppState::GameOver, entered: AppState::Playing },
-        setup::game_reset_and_setup,
-    )
-    .add_systems(
-        OnTransition { exited: AppState::MainMenu, entered: AppState::Playing },
-        setup::game_reset_and_setup,
-    )
-    .add_systems(
-        OnTransition { exited: AppState::VersusLobby, entered: AppState::Playing },
-        setup::game_reset_and_setup,
-    )
-    .add_systems(
-        OnTransition { exited: AppState::Playing, entered: AppState::MainMenu },
-        (setup::teardown_game, finish_run),
-    )
-    .add_systems(
-        OnTransition { exited: AppState::Paused, entered: AppState::MainMenu },
-        (setup::teardown_game, finish_run),
-    );
-
-    app.add_systems(Update, persist_keybindings)
-        .add_systems(Update, input::handle_game_over_input.run_if(in_state(AppState::GameOver)))
-        .add_systems(
-            Update,
-            (
-                score::track_run_stats.after(game::GameSystemSets::Step),
-                score::update_score_display,
-                score::update_level_display,
-            )
-                .run_if(in_state(AppState::Playing)),
+    .add_systems(OnEnter(AppState::GameOver), (setup::teardown_run, score::hide_score_level_ui));
+    for from in [AppState::GameOver, AppState::MainMenu, AppState::VersusLobby] {
+        app.add_systems(
+            OnTransition { exited: from, entered: AppState::Playing },
+            setup::start_run,
         );
+    }
+    for from in [AppState::Playing, AppState::Paused] {
+        app.add_systems(
+            OnTransition { exited: from, entered: AppState::MainMenu },
+            (setup::teardown_run, finish_run),
+        );
+    }
+
+    app.add_systems(Update, persist_keybindings).add_systems(
+        Update,
+        (
+            score::track_run_stats.after(game::GameSystemSets::Step),
+            score::update_score_display.run_if(resource_changed::<score::Score>),
+            score::update_level_display.run_if(resource_changed::<score::Level>),
+        )
+            .run_if(in_state(AppState::Playing)),
+    );
 
     app.add_plugins((
         InputPlugin,

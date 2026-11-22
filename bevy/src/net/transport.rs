@@ -104,6 +104,23 @@ struct Channels {
     config: TransportConfig,
 }
 
+fn new_session(is_host: bool, config: TransportConfig) -> (Session, Channels) {
+    let (out_tx, out_rx) = channel();
+    let (ev_tx, ev_rx) = channel();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let stream_slot = Arc::new(Mutex::new(None));
+    let session = Session {
+        id: next_session_id(),
+        is_host,
+        outgoing: out_tx,
+        incoming: Mutex::new(ev_rx),
+        cancel: cancel.clone(),
+        stream: stream_slot.clone(),
+    };
+    let ch = Channels { outgoing_rx: out_rx, events: ev_tx, stream_slot, cancel, config };
+    (session, ch)
+}
+
 /// Spawns the reader/writer threads for an established stream and
 /// reports `Connected`. No-op if the session was cancelled while the
 /// connection was being established.
@@ -217,7 +234,7 @@ fn run_connection(stream: TcpStream, ch: Channels) {
 /// right after a failed peer must not trip over the dead connection's
 /// TIME_WAIT entry (std offers no way to set the option).
 fn bind_reusable(port: u16) -> std::io::Result<TcpListener> {
-    let addr: SocketAddr = format!("0.0.0.0:{port}").parse().expect("static addr format");
+    let addr = SocketAddr::from(([0, 0, 0, 0], port));
     let socket = socket2::Socket::new(
         socket2::Domain::IPV4,
         socket2::Type::STREAM,
@@ -236,18 +253,7 @@ pub fn start_host(port: u16, config: TransportConfig) -> std::io::Result<(Sessio
     let local_addr = listener.local_addr()?;
     listener.set_nonblocking(true)?;
 
-    let (out_tx, out_rx) = channel();
-    let (ev_tx, ev_rx) = channel();
-    let cancel = Arc::new(AtomicBool::new(false));
-    let stream_slot = Arc::new(Mutex::new(None));
-
-    let ch = Channels {
-        outgoing_rx: out_rx,
-        events: ev_tx,
-        stream_slot: stream_slot.clone(),
-        cancel: cancel.clone(),
-        config,
-    };
+    let (session, ch) = new_session(true, config);
     thread::spawn(move || {
         loop {
             if ch.cancel.load(Ordering::SeqCst) {
@@ -271,39 +277,18 @@ pub fn start_host(port: u16, config: TransportConfig) -> std::io::Result<(Sessio
         }
     });
 
-    Ok((
-        Session {
-            id: next_session_id(),
-            is_host: true,
-            outgoing: out_tx,
-            incoming: Mutex::new(ev_rx),
-            cancel,
-            stream: stream_slot,
-        },
-        local_addr,
-    ))
+    Ok((session, local_addr))
 }
 
 /// Connects to `addr_text` ("host:port"; port defaults to
 /// `default_port`) in the background.
 pub fn start_client(addr_text: &str, default_port: u16, config: TransportConfig) -> Session {
-    let (out_tx, out_rx) = channel();
-    let (ev_tx, ev_rx) = channel();
-    let cancel = Arc::new(AtomicBool::new(false));
-    let stream_slot = Arc::new(Mutex::new(None));
-
     let addr_text = if addr_text.contains(':') {
         addr_text.to_string()
     } else {
         format!("{addr_text}:{default_port}")
     };
-    let ch = Channels {
-        outgoing_rx: out_rx,
-        events: ev_tx,
-        stream_slot: stream_slot.clone(),
-        cancel: cancel.clone(),
-        config,
-    };
+    let (session, ch) = new_session(false, config);
     thread::spawn(move || {
         let resolved = match addr_text.to_socket_addrs() {
             Ok(mut addrs) => addrs.next(),
@@ -344,13 +329,5 @@ pub fn start_client(addr_text: &str, default_port: u16, config: TransportConfig)
             }
         }
     });
-
-    Session {
-        id: next_session_id(),
-        is_host: false,
-        outgoing: out_tx,
-        incoming: Mutex::new(ev_rx),
-        cancel,
-        stream: stream_slot,
-    }
+    session
 }

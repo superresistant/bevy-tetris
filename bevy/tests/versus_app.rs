@@ -2,24 +2,22 @@
 //! handshake, gameplay traffic, garbage caps, top-out, draw, rematch,
 //! forfeit, disconnect.
 
+mod common;
+
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
-use bevy::state::prelude::{NextState, State};
 use bevy_tetris::board::Playfield;
-use bevy_tetris::events::{ForfeitEvent, RematchPressedEvent};
-use bevy_tetris::net::transport::{
-    Session, TransportConfig, TransportEvent, start_client, start_host,
-};
+use bevy_tetris::events::{Forfeit, OutgoingGarbage, RematchPressed};
+use bevy_tetris::net::transport::{TransportConfig, TransportEvent, start_client, start_host};
 use bevy_tetris::net::{
     NetPlugin, NetSession, OpponentBoard, PendingGarbage, VersusOutcome, VersusResult,
 };
 use bevy_tetris::score::{Level, Score};
 use bevy_tetris::state::{AppState, GameMode};
-use std::collections::VecDeque;
+use common::{Peer, TIMEOUT};
 use std::time::{Duration, Instant};
-use tetris_core::net::{MAX_GARBAGE_PER_MESSAGE, MAX_PENDING_GARBAGE, PROTOCOL_VERSION, WireMsg};
-
-const TIMEOUT: Duration = Duration::from_secs(5);
+use tetris_core::engine::MAX_PENDING_GARBAGE;
+use tetris_core::net::{MAX_GARBAGE_PER_MESSAGE, PROTOCOL_VERSION, WireMsg};
 
 fn test_app() -> App {
     let mut app = App::new();
@@ -34,37 +32,39 @@ fn test_app() -> App {
     app
 }
 
-/// Test-side raw peer with ordered event buffering.
-struct Peer {
-    session: Session,
-    buffer: VecDeque<TransportEvent>,
-}
-
 impl Peer {
-    fn new(session: Session) -> Self {
-        Self { session, buffer: VecDeque::new() }
-    }
-
-    fn send(&self, msg: WireMsg) {
-        self.session.send(msg);
-    }
-
     /// Pumps the app until the peer receives a message; panics on timeout.
     fn expect_message(&mut self, app: &mut App, what: &str) -> WireMsg {
-        let deadline = Instant::now() + TIMEOUT;
-        while Instant::now() < deadline {
-            app.update();
-            self.buffer.extend(self.session.drain_events());
-            if let Some(event) = self.buffer.pop_front() {
-                match event {
-                    TransportEvent::Message(msg) => return msg,
-                    TransportEvent::Connected => continue,
-                    other => panic!("expected message ({what}), got {other:?}"),
-                }
+        loop {
+            match self.next_event_with(what, || app.update()) {
+                TransportEvent::Message(msg) => return msg,
+                TransportEvent::Connected => {}
+                other => panic!("expected message ({what}), got {other:?}"),
             }
-            std::thread::sleep(Duration::from_millis(5));
         }
-        panic!("timed out waiting for {what}");
+    }
+
+    /// Reads messages until `wanted` accepts one, skipping the state stream
+    /// (board, score, active piece) and rematch notices.
+    fn expect_matching(
+        &mut self,
+        app: &mut App,
+        what: &str,
+        wanted: impl Fn(&WireMsg) -> bool,
+    ) -> WireMsg {
+        loop {
+            let msg = self.expect_message(app, what);
+            if wanted(&msg) {
+                return msg;
+            }
+            match msg {
+                WireMsg::Board { .. }
+                | WireMsg::Score { .. }
+                | WireMsg::Active { .. }
+                | WireMsg::RematchReady => {}
+                other => panic!("unexpected message waiting for {what}: {other:?}"),
+            }
+        }
     }
 }
 
@@ -123,19 +123,10 @@ fn host_app_full_match_lifecycle() {
     let (mut app, mut peer) = start_hosted_match();
 
     // The app streams its (empty) board to the peer once Playing starts.
-    let deadline = Instant::now() + TIMEOUT;
-    loop {
-        let msg = peer.expect_message(&mut app, "board snapshot");
-        match msg {
-            WireMsg::Board { ref cells } => {
-                assert!(cells.iter().all(|&c| c == 0), "fresh board should be empty");
-                break;
-            }
-            WireMsg::Score { .. } => {} // initial score broadcast, fine
-            other => panic!("unexpected pre-board message: {other:?}"),
-        }
-        assert!(Instant::now() < deadline);
-    }
+    let board =
+        peer.expect_matching(&mut app, "board snapshot", |m| matches!(m, WireMsg::Board { .. }));
+    let WireMsg::Board { cells } = board else { unreachable!() };
+    assert!(cells.iter().all(|&c| c == 0), "fresh board should be empty");
 
     // Incoming garbage accumulates with sanity caps.
     peer.send(WireMsg::Garbage { lines: 3 });
@@ -152,7 +143,7 @@ fn host_app_full_match_lifecycle() {
     });
 
     // Opponent board mirror updates.
-    peer.send(WireMsg::Active { piece: 3, rotation: 0, x: 4, y: 19 });
+    peer.send(WireMsg::Active { kind: 3, rot: 0, x: 4, y: 19 });
     peer.send(WireMsg::Score { points: 1200, level: 2 });
     pump_until(&mut app, "opponent mirror", |app| {
         let opp = app.world().resource::<OpponentBoard>();
@@ -168,17 +159,8 @@ fn host_app_full_match_lifecycle() {
 
     // Rematch handshake: local R + remote ready -> host sends fresh Start.
     peer.send(WireMsg::RematchReady);
-    app.world_mut().write_message(RematchPressedEvent);
-    let deadline = Instant::now() + TIMEOUT;
-    loop {
-        let msg = peer.expect_message(&mut app, "rematch start");
-        match msg {
-            WireMsg::Start { .. } => break,
-            WireMsg::RematchReady | WireMsg::Board { .. } | WireMsg::Score { .. } => {}
-            other => panic!("unexpected rematch message: {other:?}"),
-        }
-        assert!(Instant::now() < deadline);
-    }
+    app.world_mut().write_message(RematchPressed);
+    peer.expect_matching(&mut app, "rematch start", |m| matches!(m, WireMsg::Start { .. }));
     pump_until(&mut app, "rematch playing", |app| app_state(app) == AppState::Playing);
     assert_eq!(app.world().resource::<PendingGarbage>().0, 0, "garbage resets on rematch");
 }
@@ -188,17 +170,8 @@ fn forfeit_sends_top_out_and_double_top_out_is_a_draw() {
     let (mut app, mut peer) = start_hosted_match();
 
     // Local forfeit: app loses and tells the peer.
-    app.world_mut().write_message(ForfeitEvent);
-    let deadline = Instant::now() + TIMEOUT;
-    loop {
-        let msg = peer.expect_message(&mut app, "forfeit topout");
-        match msg {
-            WireMsg::TopOut => break,
-            WireMsg::Board { .. } | WireMsg::Score { .. } | WireMsg::Active { .. } => {}
-            other => panic!("unexpected message: {other:?}"),
-        }
-        assert!(Instant::now() < deadline);
-    }
+    app.world_mut().write_message(Forfeit);
+    peer.expect_matching(&mut app, "forfeit topout", |m| *m == WireMsg::TopOut);
     pump_until(&mut app, "local loss", |app| {
         app_state(app) == AppState::GameOver
             && app.world().resource::<VersusResult>().0 == Some(VersusOutcome::Lose)
@@ -214,20 +187,10 @@ fn forfeit_sends_top_out_and_double_top_out_is_a_draw() {
 #[test]
 fn outgoing_garbage_event_reaches_peer() {
     let (mut app, mut peer) = start_hosted_match();
-    app.world_mut().write_message(bevy_tetris::events::OutgoingGarbageEvent { lines: 2 });
-    let deadline = Instant::now() + TIMEOUT;
-    loop {
-        let msg = peer.expect_message(&mut app, "outgoing garbage");
-        match msg {
-            WireMsg::Garbage { lines } => {
-                assert_eq!(lines, 2);
-                break;
-            }
-            WireMsg::Board { .. } | WireMsg::Score { .. } | WireMsg::Active { .. } => {}
-            other => panic!("unexpected message: {other:?}"),
-        }
-        assert!(Instant::now() < deadline);
-    }
+    app.world_mut().write_message(OutgoingGarbage { lines: 2 });
+    let msg = peer
+        .expect_matching(&mut app, "outgoing garbage", |m| matches!(m, WireMsg::Garbage { .. }));
+    assert_eq!(msg, WireMsg::Garbage { lines: 2 });
 }
 
 #[test]

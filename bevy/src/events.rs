@@ -7,15 +7,15 @@ pub struct EngineEvent(pub GameEvent);
 
 /// Versus: local player gives up (Escape during an online match).
 #[derive(Message, Debug, Clone, Copy)]
-pub struct ForfeitEvent;
+pub struct Forfeit;
 
 /// Versus: local player pressed the rematch key on the game-over screen.
 #[derive(Message, Debug, Clone, Copy)]
-pub struct RematchPressedEvent;
+pub struct RematchPressed;
 
 /// Versus: garbage owed to the opponent, computed by the engine at lock
 /// time after the offset rule (own clears cancel pending garbage first).
 #[derive(Message, Debug, Clone, Copy)]
-pub struct OutgoingGarbageEvent {
+pub struct OutgoingGarbage {
     pub lines: u8,
 }

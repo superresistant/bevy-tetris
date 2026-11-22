@@ -1,12 +1,11 @@
 //! Pause overlay shown on `AppState::Paused`.
 
 use bevy::prelude::*;
-use bevy::state::prelude::{OnEnter, OnExit};
-use bevy::text::{Justify, TextColor, TextFont, TextLayout};
-use bevy::ui::{AlignItems, JustifyContent, Node, PositionType, Val};
 
-use crate::setup::despawn_all;
+use crate::game_config::KeyBindings;
+use crate::setup::{despawn_all, format_key};
 use crate::state::AppState;
+use crate::ui_styles::{heading_style, screen_root};
 
 #[derive(Component)]
 pub struct PausedOverlay;
@@ -20,29 +19,21 @@ impl Plugin for PausePlugin {
     }
 }
 
-fn setup_pause_overlay(mut commands: Commands, asset_server: Res<AssetServer>) {
+fn setup_pause_overlay(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    bindings: Res<KeyBindings>,
+) {
     commands
         .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            Node { position_type: PositionType::Absolute, ..screen_root(0.0) },
             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
             PausedOverlay,
         ))
         .with_children(|parent| {
             parent.spawn((
-                Text::new("PAUSED \u{2013} P to resume"),
-                TextFont {
-                    font: asset_server.load(crate::ui_styles::FIRA_BOLD).into(),
-                    font_size: FontSize::Px(48.0),
-                    ..default()
-                },
-                TextColor(Color::WHITE),
+                Text::new(format!("PAUSED \u{2013} {} to resume", format_key(bindings.pause))),
+                heading_style(&asset_server),
                 TextLayout::justify(Justify::Center),
             ));
         });

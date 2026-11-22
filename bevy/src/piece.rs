@@ -3,25 +3,20 @@
 //! `tetris_core::engine`; this module only draws them.
 
 use bevy::prelude::*;
-use bevy::sprite::Anchor;
-use bevy::state::prelude::in_state;
-use bevy::text::{Justify, TextColor, TextFont, TextLayout};
 use rand::{Rng, rng};
 use std::collections::HashMap;
-use tetris_core::engine::{ClearInfo, GameEvent, Spin};
+use tetris_core::engine::{ClearInfo, GameEvent, Spin, shape};
 
 use crate::board::{LandedBlock, Playfield};
 use crate::effects::TemporaryEffect;
 use crate::events::EngineEvent;
 use crate::game::{Engine, GameSystemSets};
 use crate::game_config::{
-    self, CELL_SIZE, GHOST_PIECE_COLOR, GRID_WIDTH_CELLS, PieceType, VISIBLE_GRID_HEIGHT_CELLS,
-    cell_sprite, grid_to_world, to_bevy_color,
+    BOARD_SIZE, CELL_SIZE, GHOST_PIECE_COLOR, GRID_WIDTH_CELLS, PALETTE, PieceType,
+    VISIBLE_GRID_HEIGHT_CELLS, cell_sprite, grid_to_world, to_bevy_color,
 };
 use crate::state::AppState;
-
-#[derive(Component, Debug, Clone, Copy)]
-pub struct PieceCell;
+use crate::ui_styles::text_style;
 
 #[derive(Component, Debug)]
 pub struct PieceChildren(pub [Entity; 4]);
@@ -31,9 +26,8 @@ pub struct PieceChildren(pub [Entity; 4]);
 #[derive(Component, Debug, PartialEq)]
 pub struct ActivePiece {
     pub grid_pos: IVec2,
-    pub shape_coords: [(i32, i32); 4],
-    pub rotation_state: u8,
-    pub piece_type: PieceType,
+    pub rot: u8,
+    pub kind: PieceType,
 }
 
 #[derive(Component, Debug, PartialEq)]
@@ -42,12 +36,9 @@ pub struct GhostPiece {
     pub shape_coords: [(i32, i32); 4],
 }
 
-/// Lifetime of the per-cell motion trail spawned behind a falling piece.
-pub const TRAIL_CELL_LIFETIME: f32 = 0.05;
-
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct HeldPiece {
-    pub piece_type: Option<PieceType>,
+    pub kind: Option<PieceType>,
 }
 
 #[derive(SystemSet, Debug, Hash, PartialEq, Eq, Clone)]
@@ -69,10 +60,7 @@ impl Plugin for PiecePlugin {
         .add_systems(
             Update,
             (
-                (
-                    sync_piece_entities,
-                    render_playfield_system.run_if(resource_changed::<Playfield>),
-                )
+                (sync_piece_entities, render_playfield.run_if(resource_changed::<Playfield>))
                     .in_set(Render),
                 engine_event_effects.in_set(VisualEffects),
             ),
@@ -96,13 +84,7 @@ pub fn spawn_piece_entities(commands: &mut Commands) {
     let placeholder = PieceType::O;
     let active = commands
         .spawn((
-            ActivePiece {
-                grid_pos: IVec2::ZERO,
-                shape_coords: [(0, 0); 4],
-                rotation_state: 0,
-                piece_type: placeholder,
-            },
-            PieceCell,
+            ActivePiece { grid_pos: IVec2::ZERO, rot: 0, kind: placeholder },
             Transform::from_xyz(0.0, 0.0, 1.0),
             Visibility::Hidden,
         ))
@@ -115,7 +97,7 @@ pub fn spawn_piece_entities(commands: &mut Commands) {
             Visibility::Hidden,
         ))
         .id();
-    attach_piece_cells(commands, ghost, to_bevy_color(GHOST_PIECE_COLOR));
+    attach_piece_cells(commands, ghost, GHOST_PIECE_COLOR);
 }
 
 type CellQuery<'w, 's> = Query<
@@ -158,18 +140,13 @@ pub fn sync_piece_entities(
         g_vis.set_if_neq(Visibility::Hidden);
         return;
     };
-    let shape = game_config::get_piece_shape_coords(a.kind, a.rot);
-    let kind_changed = active.piece_type != a.kind;
-    let new_active = ActivePiece {
-        grid_pos: IVec2::new(a.x, a.y),
-        shape_coords: shape,
-        rotation_state: a.rot,
-        piece_type: a.kind,
-    };
+    let piece_cells = shape(a.kind, a.rot);
+    let kind_changed = active.kind != a.kind;
+    let new_active = ActivePiece { grid_pos: IVec2::new(a.x, a.y), rot: a.rot, kind: a.kind };
     if *active != new_active || *a_vis == Visibility::Hidden {
         place_cells(
             a_children,
-            &shape,
+            &piece_cells,
             kind_changed.then(|| to_bevy_color(a.kind.color())),
             &mut cells,
         );
@@ -178,9 +155,9 @@ pub fn sync_piece_entities(
         active.set_if_neq(new_active);
         *a_vis = Visibility::Visible;
     }
-    let new_ghost = GhostPiece { grid_pos: IVec2::new(a.x, ghost_y), shape_coords: shape };
+    let new_ghost = GhostPiece { grid_pos: IVec2::new(a.x, ghost_y), shape_coords: piece_cells };
     if *ghost != new_ghost || *g_vis == Visibility::Hidden {
-        place_cells(g_children, &shape, None, &mut cells);
+        place_cells(g_children, &piece_cells, None, &mut cells);
         let w = grid_to_world(a.x, ghost_y);
         g_t.translation = Vec3::new(w.x, w.y, g_t.translation.z);
         ghost.set_if_neq(new_ghost);
@@ -239,11 +216,7 @@ fn spawn_trail(commands: &mut Commands, cells: &[(i32, i32); 4]) {
         commands.spawn((
             cell_sprite(TRAIL_COLOR, 1.0),
             Transform::from_xyz(w.x, w.y, 0.5),
-            TemporaryEffect {
-                timer: Timer::from_seconds(TRAIL_CELL_LIFETIME, TimerMode::Once),
-                fade_out: true,
-                ..default()
-            },
+            TemporaryEffect::new(0.05),
         ));
     }
 }
@@ -254,11 +227,7 @@ fn spawn_lock_flash(commands: &mut Commands, cells: &[(i32, i32); 4]) {
         commands.spawn((
             cell_sprite(Color::srgba(1.0, 1.0, 1.0, 0.7), 1.0),
             Transform::from_xyz(w.x, w.y, 1.5),
-            TemporaryEffect {
-                timer: Timer::from_seconds(0.15, TimerMode::Once),
-                fade_out: true,
-                ..default()
-            },
+            TemporaryEffect::new(0.15),
         ));
     }
 }
@@ -271,13 +240,9 @@ fn spawn_rotation_sparkles(commands: &mut Commands, center: Vec2) {
         commands.spawn((
             cell_sprite(Color::srgba(1.0, 1.0, 0.5, 0.8), 0.15),
             Transform::from_xyz(center.x, center.y, 1.5),
-            TemporaryEffect {
-                timer: Timer::from_seconds(rng.random_range(0.15..0.3), TimerMode::Once),
-                initial_velocity: Some(Vec2::new(angle.cos() * speed, angle.sin() * speed)),
-                fade_out: true,
-                shrink: true,
-                ..default()
-            },
+            TemporaryEffect::new(rng.random_range(0.15..0.3))
+                .moving(Vec2::new(angle.cos() * speed, angle.sin() * speed))
+                .shrinking(),
         ));
     }
 }
@@ -292,13 +257,7 @@ fn spawn_hard_drop_dust(commands: &mut Commands, cells: &[(i32, i32); 4]) {
         commands.spawn((
             cell_sprite(Color::srgba(0.8, 0.8, 0.8, 0.7), 0.2),
             Transform::from_xyz(w.x, w.y, 1.5),
-            TemporaryEffect {
-                timer: Timer::from_seconds(rng.random_range(0.2..0.4), TimerMode::Once),
-                initial_velocity: Some(velocity),
-                fade_out: true,
-                shrink: true,
-                ..default()
-            },
+            TemporaryEffect::new(rng.random_range(0.2..0.4)).moving(velocity).shrinking(),
         ));
     }
 }
@@ -324,83 +283,50 @@ pub fn clear_label(info: &ClearInfo) -> String {
 }
 
 fn spawn_line_clear_effects(commands: &mut Commands, asset_server: &AssetServer, info: &ClearInfo) {
-    let lines_cleared_count = info.lines;
-    const PARTICLES_SPAWN_STEP: usize = 2;
-    let is_tetris = lines_cleared_count >= 4 || info.perfect;
-    let mut rng_instance = rng();
+    let big = info.lines >= 4 || info.perfect;
+    let mut rng = rng();
 
-    for &y_idx in &info.rows {
-        for x_grid in (0..GRID_WIDTH_CELLS).step_by(PARTICLES_SPAWN_STEP) {
-            let world_pos = grid_to_world(x_grid, y_idx);
+    for &y in &info.rows {
+        for x in (0..GRID_WIDTH_CELLS).step_by(2) {
+            let w = grid_to_world(x, y);
             let velocity = Vec2::new(
-                rng_instance.random_range(-70.0..70.0),
-                rng_instance.random_range(-30.0..30.0) + if is_tetris { 50.0 } else { 20.0 },
+                rng.random_range(-70.0..70.0),
+                rng.random_range(-30.0..30.0) + if big { 50.0 } else { 20.0 },
             );
-            let particle_color = Color::srgba(
-                rng_instance.random_range(0.7..1.0),
-                rng_instance.random_range(0.7..1.0),
-                1.0,
-                0.6,
-            );
+            let color =
+                Color::srgba(rng.random_range(0.7..1.0), rng.random_range(0.7..1.0), 1.0, 0.6);
             commands.spawn((
-                cell_sprite(particle_color, 0.25),
-                Transform::from_xyz(world_pos.x, world_pos.y, 1.6),
-                TemporaryEffect {
-                    timer: Timer::from_seconds(
-                        rng_instance.random_range(0.3..0.6),
-                        TimerMode::Once,
-                    ),
-                    initial_velocity: Some(velocity),
-                    fade_out: true,
-                    shrink: true,
-                    ..default()
-                },
+                cell_sprite(color, 0.25),
+                Transform::from_xyz(w.x, w.y, 1.6),
+                TemporaryEffect::new(rng.random_range(0.3..0.6)).moving(velocity).shrinking(),
             ));
         }
     }
 
-    if is_tetris {
-        let board_w = GRID_WIDTH_CELLS as f32 * CELL_SIZE;
-        let board_h = VISIBLE_GRID_HEIGHT_CELLS as f32 * CELL_SIZE;
+    if big {
         commands.spawn((
             Sprite {
                 color: Color::srgba(1.0, 1.0, 0.8, 0.4),
-                custom_size: Some(Vec2::new(board_w, board_h)),
+                custom_size: Some(BOARD_SIZE),
                 ..default()
             },
             Transform::from_xyz(0.0, 0.0, 2.0),
-            TemporaryEffect {
-                timer: Timer::from_seconds(0.25, TimerMode::Once),
-                fade_out: true,
-                ..default()
-            },
+            TemporaryEffect::new(0.25),
         ));
     }
 
     let label = format!("{}!", clear_label(info));
-    let popup_y_grid = VISIBLE_GRID_HEIGHT_CELLS as f32 / 2.0 + 1.0;
-    let pos = grid_to_world(GRID_WIDTH_CELLS / 2, popup_y_grid as i32);
+    let pos = grid_to_world(GRID_WIDTH_CELLS / 2, VISIBLE_GRID_HEIGHT_CELLS / 2 + 1);
     commands.spawn((
         Text2d::new(label),
-        TextFont {
-            font: asset_server.load(crate::ui_styles::FIRA_BOLD).into(),
-            font_size: FontSize::Px(CELL_SIZE * 0.8),
-            ..default()
-        },
-        TextColor(Color::WHITE),
+        text_style(asset_server, CELL_SIZE * 0.8, Color::WHITE),
         TextLayout::justify(Justify::Center),
-        Anchor::CENTER,
         Transform::from_xyz(pos.x, pos.y, 2.1),
-        TemporaryEffect {
-            timer: Timer::from_seconds(0.8, TimerMode::Once),
-            initial_velocity: Some(Vec2::new(0.0, CELL_SIZE * 0.5)),
-            fade_out: true,
-            ..default()
-        },
+        TemporaryEffect::new(0.8).moving(Vec2::new(0.0, CELL_SIZE * 0.5)),
     ));
 }
 
-pub fn render_playfield_system(
+pub fn render_playfield(
     mut commands: Commands,
     playfield: Res<Playfield>,
     mut blocks: Query<(Entity, &LandedBlock, &mut Sprite)>,
@@ -409,7 +335,7 @@ pub fn render_playfield_system(
         .flat_map(|y| (0..GRID_WIDTH_CELLS).map(move |x| (x, y)))
         .filter_map(|(x, y)| {
             let index = playfield.cells[tetris_core::board::Playfield::idx(x, y)]?;
-            Some(((x, y), to_bevy_color(game_config::PALETTE[index as usize])))
+            Some(((x, y), to_bevy_color(PALETTE[index as usize])))
         })
         .collect();
 

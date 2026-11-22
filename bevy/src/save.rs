@@ -33,12 +33,9 @@ impl SaveFile {
         Self { path }
     }
 
+    #[cfg(test)]
     pub fn at(path: impl Into<PathBuf>) -> Self {
         Self { path: Some(path.into()) }
-    }
-
-    pub fn path(&self) -> Option<&Path> {
-        self.path.as_deref()
     }
 
     /// Missing file -> defaults. Unreadable file -> moved aside to
@@ -110,8 +107,8 @@ mod tests {
     fn update_roundtrips_and_merges() {
         let path = temp_file("roundtrip");
         let save = SaveFile::at(&path);
-        save.update(|d| d.records.high_score = d.records.high_score.max(500));
-        save.update(|d| d.records.high_score = d.records.high_score.max(300));
+        save.update(|d| d.records.merge(&Records { high_score: 500, ..default() }));
+        save.update(|d| d.records.merge(&Records { high_score: 300, ..default() }));
         save.update(|d| d.records.fastest_line_clear = Some(1.5));
         let data = save.load();
         assert_eq!(data.records.high_score, 500);

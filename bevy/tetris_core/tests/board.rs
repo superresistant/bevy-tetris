@@ -13,11 +13,9 @@ fn fill_row(field: &mut Playfield, y: i32, value: u8) {
 fn clears_single_line() {
     let mut field = Playfield::default();
     fill_row(&mut field, 0, 1);
-    let (count, indices) = field.check_and_clear_lines_with_indices();
-    assert_eq!(count, 1);
-    assert_eq!(indices, vec![0]);
+    assert_eq!(field.clear_lines(), vec![0]);
     for x in 0..GRID_WIDTH_CELLS {
-        assert!(!field.is_cell_occupied(x, GRID_HEIGHT_CELLS - 1));
+        assert!(!field.is_cell_occupied(x, 0));
     }
 }
 
@@ -27,9 +25,7 @@ fn clears_a_tetris_at_once() {
     for y in 0..4 {
         fill_row(&mut field, y, 1);
     }
-    let (count, indices) = field.check_and_clear_lines_with_indices();
-    assert_eq!(count, 4);
-    assert_eq!(indices, vec![0, 1, 2, 3]);
+    assert_eq!(field.clear_lines(), vec![0, 1, 2, 3]);
     for y in 0..GRID_HEIGHT_CELLS {
         for x in 0..GRID_WIDTH_CELLS {
             assert!(!field.is_cell_occupied(x, y), "cell ({x}, {y}) should be empty");
@@ -45,9 +41,7 @@ fn non_contiguous_clears_shift_remaining_rows_down() {
     field.set_cell(3, 1, 2);
     fill_row(&mut field, 2, 1);
 
-    let (count, indices) = field.check_and_clear_lines_with_indices();
-    assert_eq!(count, 2);
-    assert_eq!(indices, vec![0, 2]);
+    assert_eq!(field.clear_lines(), vec![0, 2]);
 
     assert!(field.is_cell_occupied(3, 0), "survivor block should have shifted to row 0");
     for x in 0..GRID_WIDTH_CELLS {
@@ -104,14 +98,10 @@ fn garbage_rows_shift_stack_up_and_leave_a_hole() {
     let mut field = Playfield::default();
     field.set_cell(3, 0, 5); // existing block on the floor
 
-    field.insert_garbage_rows(2, 7);
+    assert!(!field.insert_garbage_rows(2, 7));
 
     // Existing block moved up by two rows.
     assert!(field.is_cell_occupied(3, 2));
-    assert!(
-        !field.is_cell_occupied(3, 0)
-            || field.cells[Playfield::idx(3, 0)] == Some(GARBAGE_PALETTE_INDEX)
-    );
     // Bottom two rows are garbage with a hole at x = 7.
     for y in 0..2 {
         for x in 0..GRID_WIDTH_CELLS {
@@ -130,16 +120,16 @@ fn garbage_rows_drop_overflowing_top_rows() {
     let mut field = Playfield::default();
     // Fill the top row; inserting garbage must push it out of the board.
     fill_row(&mut field, GRID_HEIGHT_CELLS - 1, 2);
-    field.insert_garbage_rows(1, 0);
+    assert!(field.insert_garbage_rows(1, 0), "overflow reported");
     for x in 0..GRID_WIDTH_CELLS {
-        assert_ne!(
+        assert_eq!(
             field.cells[Playfield::idx(x, GRID_HEIGHT_CELLS - 1)],
-            Some(2),
+            None,
             "old top row should have been pushed out"
         );
     }
     // Zero rows is a no-op.
     let before = field.cells.clone();
-    field.insert_garbage_rows(0, 4);
+    assert!(!field.insert_garbage_rows(0, 4));
     assert_eq!(field.cells, before);
 }

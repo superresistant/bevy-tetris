@@ -94,35 +94,21 @@ pub enum TopOut {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GameEvent {
-    Spawned {
-        kind: PieceType,
-    },
-    Shifted,
     Rotated,
-    /// Gravity or soft drop moved the piece down `cells` rows from `from_y`.
+    /// Gravity or soft drop moved the piece down `cells` rows.
     Fell {
-        from_y: i32,
         cells: u32,
     },
     HardDropped {
-        from_y: i32,
         cells: u32,
     },
-    Held,
     Locked {
-        kind: PieceType,
         cells: [(i32, i32); 4],
     },
     /// Line clear, or a T-spin without lines.
     Cleared(ClearInfo),
-    LevelUp {
-        level: u32,
-    },
     /// Garbage owed to the opponent after offsetting pending garbage.
     Attack {
-        lines: u32,
-    },
-    GarbageInserted {
         lines: u32,
     },
     GameOver {
@@ -290,9 +276,6 @@ impl Game {
     pub fn hold_piece(&self) -> Option<PieceType> {
         self.hold
     }
-    pub fn can_hold(&self) -> bool {
-        self.can_hold
-    }
     pub fn upcoming(&self) -> impl Iterator<Item = PieceType> + '_ {
         self.queue.upcoming()
     }
@@ -309,9 +292,6 @@ impl Game {
     /// Current chain length minus one, `None` outside a chain.
     pub fn combo(&self) -> Option<u32> {
         u32::try_from(self.combo).ok()
-    }
-    pub fn back_to_back(&self) -> bool {
-        self.b2b_streak > 0
     }
     pub fn pending_garbage(&self) -> u32 {
         self.pending_garbage
@@ -361,7 +341,7 @@ impl Game {
                 self.rotate(turn, &mut events);
             }
         }
-        self.auto_shift(input, pressed, &mut events);
+        self.auto_shift(input, pressed);
 
         if pressed.has(InputFrame::HARD_DROP) {
             self.hard_drop(&mut events);
@@ -370,7 +350,7 @@ impl Game {
         self.fall(input.has(InputFrame::SOFT_DROP), &mut events);
 
         let Some(a) = self.active else { return events };
-        if self.fits(a.kind, a.rot, a.x, a.y - 1) {
+        if !self.grounded(&a) {
             return events;
         }
         let a = self.active.as_mut().expect("active piece");
@@ -384,9 +364,7 @@ impl Game {
     fn fits(&self, kind: PieceType, rot: u8, x: i32, y: i32) -> bool {
         shape(kind, rot).iter().all(|&(cx, cy)| {
             let (px, py) = (x + cx, y + cy);
-            (0..GRID_WIDTH_CELLS).contains(&px)
-                && (0..GRID_HEIGHT_CELLS).contains(&py)
-                && !self.board.is_cell_occupied(px, py)
+            py < GRID_HEIGHT_CELLS && !self.board.is_cell_occupied(px, py)
         })
     }
 
@@ -417,7 +395,6 @@ impl Game {
             last_rotation: None,
             spawn_tick: self.tick,
         });
-        events.push(GameEvent::Spawned { kind });
     }
 
     fn top_out(&mut self, reason: TopOut, events: &mut Vec<GameEvent>) {
@@ -432,7 +409,6 @@ impl Game {
         }
         let next = self.hold.replace(a.kind).unwrap_or_else(|| self.queue.next_piece());
         self.can_hold = false;
-        events.push(GameEvent::Held);
         self.spawn(next, events);
     }
 
@@ -471,7 +447,7 @@ impl Game {
         }
     }
 
-    fn shift(&mut self, dir: i32, events: &mut Vec<GameEvent>) {
+    fn shift(&mut self, dir: i32) {
         let Some(a) = self.active else { return };
         if !self.fits(a.kind, a.rot, a.x + dir, a.y) {
             return;
@@ -481,13 +457,12 @@ impl Game {
         p.x += dir;
         p.last_rotation = None;
         self.after_move(was_grounded);
-        events.push(GameEvent::Shifted);
     }
 
     /// DAS: a new press shifts once and starts charging; after `DAS_TICKS`
     /// the piece repeats every `ARR_TICKS`. The most recent direction wins;
     /// releasing it hands over to the other key if still held.
-    fn auto_shift(&mut self, input: InputFrame, pressed: InputFrame, events: &mut Vec<GameEvent>) {
+    fn auto_shift(&mut self, input: InputFrame, pressed: InputFrame) {
         let held = |d: i32| input.has(if d < 0 { InputFrame::LEFT } else { InputFrame::RIGHT });
         let new_dir = if pressed.has(InputFrame::LEFT) {
             Some(-1)
@@ -498,7 +473,7 @@ impl Game {
         };
         if let Some(d) = new_dir {
             self.das = Some((d, 0));
-            self.shift(d, events);
+            self.shift(d);
             return;
         }
         match self.das {
@@ -506,12 +481,12 @@ impl Game {
                 let ticks = ticks + 1;
                 self.das = Some((d, ticks));
                 if ticks >= DAS_TICKS && (ticks - DAS_TICKS).is_multiple_of(ARR_TICKS) {
-                    self.shift(d, events);
+                    self.shift(d);
                 }
             }
             Some((d, _)) if held(-d) => {
                 self.das = Some((-d, 0));
-                self.shift(-d, events);
+                self.shift(-d);
             }
             _ => self.das = None,
         }
@@ -555,20 +530,18 @@ impl Game {
             self.score += cells;
         }
         if cells > 0 {
-            events.push(GameEvent::Fell { from_y: a.y, cells });
+            events.push(GameEvent::Fell { cells });
         }
     }
 
     fn hard_drop(&mut self, events: &mut Vec<GameEvent>) {
-        let Some(a) = self.active else { return };
+        if self.active.is_none() {
+            return;
+        }
         let cells = self.move_down(u32::MAX);
         self.score += 2 * cells;
-        events.push(GameEvent::HardDropped { from_y: a.y, cells });
+        events.push(GameEvent::HardDropped { cells });
         self.lock(events);
-    }
-
-    fn corner_occupied(&self, x: i32, y: i32) -> bool {
-        !(0..GRID_WIDTH_CELLS).contains(&x) || y < 0 || self.board.is_cell_occupied(x, y)
     }
 
     /// 3-corner rule; mini unless both front corners are filled or the
@@ -577,7 +550,7 @@ impl Game {
         let (PieceType::T, Some(tst_kick)) = (a.kind, a.last_rotation) else {
             return Spin::None;
         };
-        let occ = |(cx, cy): (i32, i32)| self.corner_occupied(a.x + cx, a.y + cy);
+        let occ = |(cx, cy): (i32, i32)| self.board.is_cell_occupied(a.x + cx, a.y + cy);
         let corners = [(0, 0), (2, 0), (0, 2), (2, 2)];
         if corners.into_iter().filter(|&c| occ(c)).count() < 3 {
             return Spin::None;
@@ -599,11 +572,11 @@ impl Game {
             self.board.set_cell(x, y, a.kind.palette_index());
         }
         self.pieces += 1;
-        events.push(GameEvent::Locked { kind: a.kind, cells });
+        events.push(GameEvent::Locked { cells });
         let lock_out = cells.iter().all(|&(_, y)| y >= VISIBLE_GRID_HEIGHT_CELLS);
 
-        let (n, rows) = self.board.check_and_clear_lines_with_indices();
-        let rows: Vec<i32> = rows.into_iter().map(|r| r as i32).collect();
+        let rows = self.board.clear_lines();
+        let n = rows.len() as u32;
         let perfect = n > 0 && self.board.cells.iter().all(Option::is_none);
         let level_mult = self.level + 1;
 
@@ -629,12 +602,9 @@ impl Game {
             self.combo = -1;
         }
         let combo = self.combo.max(0) as u32;
-        let streak = if n > 0 && difficult { self.b2b_streak } else { 0 };
+        let streak = if difficult { self.b2b_streak } else { 0 };
         let b2b = streak >= 2;
-        let mut points = base * b2b_multiplier_halves(streak) / 2;
-        if n > 0 {
-            points += 50 * combo;
-        }
+        let mut points = base * b2b_multiplier_halves(streak) / 2 + 50 * combo;
         if perfect {
             points += match n {
                 1 => 800,
@@ -678,20 +648,11 @@ impl Game {
             }
             self.lines += n;
             let level = self.lines / LINES_PER_LEVEL;
-            if level > self.level {
-                self.level = level;
-                events.push(GameEvent::LevelUp { level });
-            }
+            self.level = self.level.max(level);
         } else if self.pending_garbage > 0 {
             let count = std::mem::take(&mut self.pending_garbage);
-            let w = GRID_WIDTH_CELLS as usize;
-            let overflow_rows = (count as usize).min(GRID_HEIGHT_CELLS as usize);
-            let top_start = self.board.cells.len() - overflow_rows * w;
-            let overflow = self.board.cells[top_start..].iter().any(Option::is_some);
-            let hole = self.garbage_rng.below(GRID_WIDTH_CELLS as u32) as i32;
-            self.board.insert_garbage_rows(count, hole);
-            events.push(GameEvent::GarbageInserted { lines: count });
-            if overflow {
+            let hole = self.garbage_rng.below(GRID_WIDTH_CELLS as u32) as usize;
+            if self.board.insert_garbage_rows(count, hole) {
                 self.top_out(TopOut::GarbageOut, events);
                 return;
             }
@@ -710,6 +671,7 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_config::GARBAGE_PALETTE_INDEX;
     use PieceType::*;
 
     const IDLE: InputFrame = InputFrame(0);
@@ -749,7 +711,7 @@ mod tests {
             for (y, row) in rows.iter().enumerate() {
                 for (x, ch) in row.chars().enumerate() {
                     if ch == '#' {
-                        self.board.set_cell(x as i32, y as i32, 8);
+                        self.board.set_cell(x as i32, y as i32, GARBAGE_PALETTE_INDEX);
                     }
                 }
             }
@@ -777,7 +739,7 @@ mod tests {
 
     #[test]
     fn spawn_is_in_top_visible_rows_centered() {
-        for kind in [I, J, L, O, S, T, Z] {
+        for kind in PieceType::ALL {
             let g = with_piece(kind);
             let cells = g.active().unwrap().cells();
             let top = cells.iter().map(|c| c.1).max().unwrap();
@@ -800,7 +762,7 @@ mod tests {
     }
 
     #[test]
-    fn gravity_curve_matches_old_timing() {
+    fn gravity_curve_and_first_fall() {
         assert_eq!(gravity_ticks(0), 60);
         assert_eq!(gravity_ticks(1), 57);
         assert_eq!(gravity_ticks(18), 6);
@@ -918,7 +880,7 @@ mod tests {
         let mut g = with_piece(O);
         let y = g.active().unwrap().y;
         let ev = g.step(InputFrame(InputFrame::HARD_DROP));
-        assert!(ev.contains(&GameEvent::HardDropped { from_y: y, cells: y as u32 }));
+        assert!(ev.contains(&GameEvent::HardDropped { cells: y as u32 }));
         assert_eq!(g.score(), 2 * y as u32);
         assert!(g.board().is_cell_occupied(4, 0));
         assert_eq!(g.pieces(), 1);
@@ -970,14 +932,12 @@ mod tests {
     #[test]
     fn line_clear_scoring_b2b_and_combo() {
         let mut g = with_piece(I);
-        g.fill(&["######....", "######....", "######....", "######...."]);
-        // Vertical I in column 9 -> not yet a tetris (cols 6-8 empty).
-        g.fill(&["......###.", "......###.", "......###.", "......###."]);
+        g.fill(&["#########."; 4]);
         g.place(7, 0, 1); // vertical I occupies column 9 (box x 7 + 2)
         let c = cleared(&g.step(InputFrame(InputFrame::HARD_DROP))).unwrap();
         assert_eq!((c.lines, c.spin, c.b2b, c.combo, c.perfect), (4, Spin::None, false, 0, true));
         assert_eq!(c.points, 800 + 2000);
-        assert!(g.back_to_back());
+        assert!(g.b2b_streak > 0);
 
         // Second tetris: B2B x1.5 and combo 1.
         g.step(IDLE);
@@ -1010,7 +970,7 @@ mod tests {
         let c = cleared(&g.step(InputFrame(InputFrame::HARD_DROP))).unwrap();
         assert_eq!((c.lines, c.b2b, c.combo), (1, false, 4));
         assert_eq!(c.points, 100 + 200);
-        assert!(!g.back_to_back());
+        assert_eq!(g.b2b_streak, 0);
         g.step(IDLE);
         g.step(InputFrame(InputFrame::HARD_DROP));
         assert_eq!(g.combo(), None);
@@ -1021,9 +981,8 @@ mod tests {
         g.fill(&[
             "####.#####", // row 0: hole at x=4
             "###...####", // row 1: slot x=3..5
-            "##........", // row 2: overhang at x=2? corner (3,2) filled below
+            "##.#......", // row 2: overhang at x=3
         ]);
-        g.board.set_cell(3, 2, 8);
     }
 
     #[test]
@@ -1047,13 +1006,13 @@ mod tests {
         let mut g = with_piece(T);
         // T pointing right against the left wall: both back corners are wall.
         g.place(-1, 0, 1);
-        g.board.set_cell(1, 0, 8);
+        g.board.set_cell(1, 0, GARBAGE_PALETTE_INDEX);
         g.active.as_mut().unwrap().last_rotation = Some(false);
         assert_eq!(g.spin(g.active().unwrap()), Spin::Mini, "one front corner");
         g.active.as_mut().unwrap().last_rotation = Some(true);
         assert_eq!(g.spin(g.active().unwrap()), Spin::Full, "fifth kick upgrades");
         g.active.as_mut().unwrap().last_rotation = Some(false);
-        g.board.set_cell(1, 2, 8);
+        g.board.set_cell(1, 2, GARBAGE_PALETTE_INDEX);
         assert_eq!(g.spin(g.active().unwrap()), Spin::Full, "both front corners");
         g.active.as_mut().unwrap().last_rotation = None;
         assert_eq!(g.spin(g.active().unwrap()), Spin::None, "last action not a rotation");
@@ -1063,8 +1022,7 @@ mod tests {
     fn versus_garbage_offset_and_insertion() {
         let mut g = with_piece(I);
         g.queue_garbage(3);
-        g.fill(&["######....", "######....", "######....", "######...."]);
-        g.fill(&["......###.", "......###.", "......###.", "......###."]);
+        g.fill(&["#########."; 4]);
         g.fill(&["", "", "", "", "#........."]);
         // Tetris (4) + leftover row: attack 4, offsets 3 pending, sends 1.
         g.place(7, 0, 1);
@@ -1074,8 +1032,7 @@ mod tests {
 
         g.queue_garbage(2);
         g.step(IDLE);
-        let ev = g.step(InputFrame(InputFrame::HARD_DROP));
-        assert!(ev.contains(&GameEvent::GarbageInserted { lines: 2 }));
+        g.step(InputFrame(InputFrame::HARD_DROP));
         for y in 0..2 {
             let filled =
                 (0..GRID_WIDTH_CELLS).filter(|&x| g.board().is_cell_occupied(x, y)).count();
@@ -1090,7 +1047,7 @@ mod tests {
         let mut g = with_piece(O);
         for y in 18..20 {
             for x in 3..7 {
-                g.board.set_cell(x, y, 8);
+                g.board.set_cell(x, y, GARBAGE_PALETTE_INDEX);
             }
         }
         g.place(0, 0, 0);
@@ -1121,8 +1078,7 @@ mod tests {
         g.lines = 9;
         g.fill(&["######...."]);
         g.place(6, -2, 0);
-        let ev = g.step(InputFrame(InputFrame::HARD_DROP));
-        assert!(ev.contains(&GameEvent::LevelUp { level: 1 }));
+        g.step(InputFrame(InputFrame::HARD_DROP));
         assert_eq!(g.level(), 1);
     }
 }

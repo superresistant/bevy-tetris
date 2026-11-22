@@ -24,8 +24,8 @@ or conventions, update this file in the same change.
 - `bevy::state::prelude::*` for the `AppState` machine (no separate
   `bevy_state` crate).
 - `serde_json` + `directories` 6 for the save file (see Persistence).
-- `rand` 0.9 (frontend effects and seeds only), `glam` 0.33 in
-  `tetris_core` (must match Bevy's transitive glam version).
+- `rand` 0.9 (frontend effects and seeds only). `tetris_core` has no
+  dependencies.
 - Online versus uses plain `std::net` TCP + threads; `socket2` only for
   `SO_REUSEADDR` on the host listener (re-hosting vs TIME_WAIT).
 
@@ -39,8 +39,9 @@ The workspace has two crates:
 |   +-- lib.rs          App builder; wires plugins, events, schedule.
 |   +-- main.rs         Thin binary entry point.
 |   +-- state.rs        `AppState` enum.
-|   +-- game_config.rs  Bevy-side config: window size, keybindings,
-|                       color bridge.
+|   +-- game_config.rs  Bevy-side config: window/cell/board pixel sizes,
+|                       UI colours, `grid_to_world`, keybindings,
+|                       colour bridge.
 |   +-- events.rs       Inter-system ECS event types.
 |   +-- board.rs        Bevy `Playfield` resource wrapper, `LandedBlock`.
 |   +-- input.rs        Screen/state keys (pause, menu, start, rematch).
@@ -57,10 +58,11 @@ The workspace has two crates:
 |   +-- pause.rs        Pause overlay plugin + `PausedOverlay` marker.
 |   +-- game_over.rs    Game-over screen: outcome, run stats vs records
 |                       (solo), rematch hints (versus).
-|   +-- setup.rs        One-time scene setup + game reset/teardown
+|   +-- setup.rs        One-time scene setup (`setup_scene`), run
+|                       start/teardown (`start_run`, `teardown_run`)
 |                       + `InputHintText` marker.
 |   +-- ui.rs           Next/hold preview rendering.
-|   +-- ui_styles.rs    Shared text styles and UI colours.
+|   +-- ui_styles.rs    Shared text styles, UI colours, `screen_root`.
 |   +-- save.rs         JSON save file: key bindings + `Records`.
 |   +-- net.rs          Online versus `NetPlugin`: ECS bridge, match
 |                       lifecycle, garbage/rematch/forfeit handling.
@@ -70,10 +72,11 @@ The workspace has two crates:
 +-- tetris_core/        Pure-Rust crate (no Bevy). Holds the rules engine
                         (`engine`), playfield, 7-bag queue, SplitMix64
                         `rng`, palette, versus wire protocol (`net`).
-                        `tests/replay_seed.json`: pinned replay for ports.
-+-- tests/              Integration tests: `tetris_core`, TCP transport
-                        (loopback), versus app, engine bridge replay
-                        (`engine_app.rs`).
+                        `tests/`: board, piece queue, pinned replay
+                        (`replay_seed.json`, shared with ports).
++-- tests/              Integration tests: TCP transport (loopback),
+                        versus app, engine bridge replay (`engine_app.rs`);
+                        `common/` holds the shared test peer.
 +-- assets/             Fonts only.
 ```
 
@@ -90,8 +93,9 @@ module file (`menu.rs`, `pause.rs`, `game_over.rs`, etc).
   DAS 8 / ARR 1). It must stay deterministic: no wall clock, no `rand`,
   same seed + inputs = same game. Bevy samples keys, steps it
   (`game::step_engine`), draws it, and reacts to `EngineEvent`s.
-  `Playfield`, `Score`, `Level`, `LinesCleared`, `HeldPiece` and the
-  `ActivePiece` entity are mirrors, written only when values change.
+  `Playfield`, `Score`, `Level`, `HeldPiece` (initialised by
+  `GamePlugin`) and the `ActivePiece` entity are mirrors, written only
+  when values change.
 - Any intended rule change regenerates the pinned replay
   (`cargo test -p tetris_core --test replay -- --ignored regenerate`) and
   says so in the commit; an unintended diff there is a regression.
@@ -99,19 +103,20 @@ module file (`menu.rs`, `pause.rs`, `game_over.rs`, etc).
 - Each screen/feature is a Bevy `Plugin`. Plugins are added in `lib.rs` once,
   near the end of `build_app`.
 - ECS systems are grouped into `SystemSet`s (see `GameSystemSets`,
-  `PieceSystemSets`, `OptionsMenuSystemSet`). Ordering is configured via
+  `PieceSystemSets`, `OptionsMenuSystemSets`). Ordering is configured via
   `configure_sets` on the set, not on individual systems.
 - Gameplay systems are gated behind `run_if(in_state(AppState::Playing))`
   either at the set level or per-system.
-- Use `bevy::prelude::*` for system files. Re-import only what's not in the
-  prelude (e.g. `bevy::sprite::Anchor`, `bevy::text::*`, `bevy_state::...`).
+- Use `bevy::prelude::*` for system files (it covers states, text and UI
+  types). Re-import only what's not in the prelude (e.g.
+  `bevy::input::keyboard::KeyboardInput`).
 - Camera invariant: exactly one `Camera2d`. `setup::check_single_camera`
   asserts this in `Startup`. Do not spawn additional cameras.
 - Spawn entities as tuples of components, not bundles. Required components
   (e.g. `Transform`, `Visibility`) are inserted automatically.
 - Temporary visuals carry `TemporaryEffect` (despawned when its timer
   ends). Entities of one game run are listed in `setup::RunEntities`;
-  `teardown_game` despawns them, so a new run-scoped kind goes there.
+  `teardown_run` despawns them, so a new run-scoped kind goes there.
 - Colour bridge: `tetris_core` uses its own Bevy-free `Color` type. Convert
   to `bevy::Color` with `game_config::to_bevy_color`. Keep `tetris_core`
   Bevy-free.
@@ -123,9 +128,9 @@ module file (`menu.rs`, `pause.rs`, `game_over.rs`, etc).
   condition. Received garbage lands in the `net::PendingGarbage` inbox
   (capped) and `step_engine` hands it to the engine, which offsets it
   with own clears and inserts the rest on the next non-clearing lock;
-  engine `Attack` events ship via `OutgoingGarbageEvent`. Match seeds
+  engine `Attack` events ship via the `OutgoingGarbage` message. Match seeds
   travel via `net::NextQueueSeed` and seed `Game::new` in
-  `setup::game_reset_and_setup`.
+  `setup::start_run`.
 - Net bridge messages (`NetConnected`/`WireIn`/`NetDisconnected`) carry a
   session generation id; handlers must ignore messages whose id is not the
   current `NetSession`'s, or stale events can kill a re-created session.

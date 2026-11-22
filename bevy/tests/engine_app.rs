@@ -5,18 +5,16 @@
 
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
-use bevy::state::prelude::{NextState, OnTransition};
 use bevy::time::TimeUpdateStrategy;
 use bevy_tetris::board::Playfield;
 use bevy_tetris::effects::EffectsPlugin;
-use bevy_tetris::events::EngineEvent;
-use bevy_tetris::events::OutgoingGarbageEvent;
+use bevy_tetris::events::{EngineEvent, OutgoingGarbage};
 use bevy_tetris::game::{Engine, GamePlugin};
 use bevy_tetris::game_config::KeyBindings;
 use bevy_tetris::net::{NextQueueSeed, PendingGarbage};
-use bevy_tetris::piece::{ActivePiece, HeldPiece, PiecePlugin};
-use bevy_tetris::score::{self, Level, LinesCleared, RunStats, Score};
-use bevy_tetris::setup::game_reset_and_setup;
+use bevy_tetris::piece::{ActivePiece, PiecePlugin};
+use bevy_tetris::score::{self, Level, RunStats, Score};
+use bevy_tetris::setup::start_run;
 use bevy_tetris::state::AppState;
 use serde_json::Value;
 use std::time::Duration;
@@ -46,18 +44,13 @@ fn test_app(seed: u64) -> App {
         .insert_resource(KeyBindings::default())
         .insert_resource(NextQueueSeed(Some(seed)))
         .init_resource::<PendingGarbage>()
-        .init_resource::<Playfield>()
-        .init_resource::<Score>()
-        .init_resource::<Level>()
-        .init_resource::<LinesCleared>()
-        .init_resource::<HeldPiece>()
         .init_resource::<RunStats>()
         .init_resource::<ClearCount>()
-        .add_message::<OutgoingGarbageEvent>()
+        .add_message::<OutgoingGarbage>()
         .add_plugins((GamePlugin, PiecePlugin, EffectsPlugin))
         .add_systems(
             OnTransition { exited: AppState::MainMenu, entered: AppState::Playing },
-            game_reset_and_setup,
+            start_run,
         )
         .add_systems(
             Update,
@@ -120,7 +113,6 @@ fn bevy_bridge_reproduces_pinned_replay() {
     let expected = &fixture["expected"];
     let world = app.world();
     assert_eq!(world.resource::<Score>().points as u64, expected["score"].as_u64().unwrap());
-    assert_eq!(world.resource::<LinesCleared>().0 as u64, expected["lines"].as_u64().unwrap());
     assert_eq!(world.resource::<Level>().0 as u64, expected["level"].as_u64().unwrap());
     assert_eq!(world.resource::<ClearCount>().0 as u64, expected["lines"].as_u64().unwrap());
     assert_eq!(world.resource::<Playfield>().cells, world.resource::<Engine>().board().cells);
@@ -130,5 +122,5 @@ fn bevy_bridge_reproduces_pinned_replay() {
     let mut q = app.world_mut().query::<&ActivePiece>();
     let active = q.single(app.world()).unwrap();
     assert_eq!(active.grid_pos, IVec2::new(engine_active.x, engine_active.y));
-    assert_eq!(active.piece_type, engine_active.kind);
+    assert_eq!(active.kind, engine_active.kind);
 }

@@ -62,52 +62,47 @@ impl Playfield {
 
     /// Versus mode: shifts the whole stack up by `count` rows (rows pushed
     /// past the top are lost) and fills the bottom `count` rows with garbage
-    /// blocks, leaving a hole at column `hole_x` in each inserted row.
-    pub fn insert_garbage_rows(&mut self, count: u32, hole_x: i32) {
-        if count == 0 {
-            return;
-        }
+    /// blocks, leaving a hole at column `hole` in each inserted row. Returns
+    /// whether an occupied row was pushed out.
+    pub fn insert_garbage_rows(&mut self, count: u32, hole: usize) -> bool {
         let width = GRID_WIDTH_CELLS as usize;
         let height = GRID_HEIGHT_CELLS as usize;
         let count = (count as usize).min(height);
-        let hole = hole_x.clamp(0, GRID_WIDTH_CELLS - 1) as usize;
+        let kept = width * (height - count);
+        let overflow = self.cells[kept..].iter().any(Option::is_some);
 
-        // Row y = 0 is the bottom; higher indices are higher rows. Garbage
-        // enters at the bottom, everything else moves up.
         let mut new_cells = Vec::with_capacity(width * height);
         for _ in 0..count {
             for x in 0..width {
                 new_cells.push(if x == hole { None } else { Some(GARBAGE_PALETTE_INDEX) });
             }
         }
-        new_cells.extend_from_slice(&self.cells[..width * (height - count)]);
+        new_cells.extend_from_slice(&self.cells[..kept]);
         self.cells = new_cells;
+        overflow
     }
 
     /// Removes fully-occupied rows, shifts rows above down, and returns
-    /// the count and original (pre-shift) row indices of cleared lines.
-    pub fn check_and_clear_lines_with_indices(&mut self) -> (u32, Vec<usize>) {
+    /// the original (pre-shift) indices of the cleared rows.
+    pub fn clear_lines(&mut self) -> Vec<i32> {
         let width = GRID_WIDTH_CELLS as usize;
         let height = GRID_HEIGHT_CELLS as usize;
 
-        let cleared_y_indices: Vec<usize> = (0..height)
+        let cleared: Vec<i32> = (0..height)
             .filter(|&y| {
                 let start = y * width;
                 self.cells[start..start + width].iter().all(Option::is_some)
             })
+            .map(|y| y as i32)
             .collect();
-
-        if cleared_y_indices.is_empty() {
-            return (0, cleared_y_indices);
+        if cleared.is_empty() {
+            return cleared;
         }
 
-        // Rebuild the cell buffer by skipping cleared rows and padding the
-        // top with empty rows. Walking once top-down keeps it O(width*height).
-        let cleared_set: std::collections::HashSet<usize> =
-            cleared_y_indices.iter().copied().collect();
+        // Keep surviving rows in order (bottom first); pad the top with empty rows.
         let mut new_cells = Vec::with_capacity(self.cells.len());
         for y in 0..height {
-            if cleared_set.contains(&y) {
+            if cleared.contains(&(y as i32)) {
                 continue;
             }
             let start = y * width;
@@ -115,7 +110,6 @@ impl Playfield {
         }
         new_cells.resize(width * height, None);
         self.cells = new_cells;
-
-        (cleared_y_indices.len() as u32, cleared_y_indices)
+        cleared
     }
 }

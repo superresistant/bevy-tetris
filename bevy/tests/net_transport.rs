@@ -1,13 +1,11 @@
 //! Versus transport over real loopback TCP, without Bevy.
 
-use bevy_tetris::net::transport::{
-    Session, TransportConfig, TransportEvent, start_client, start_host,
-};
-use std::collections::VecDeque;
+mod common;
+
+use bevy_tetris::net::transport::{TransportConfig, TransportEvent, start_client, start_host};
+use common::Peer;
 use std::time::{Duration, Instant};
 use tetris_core::net::{BOARD_CELL_COUNT, PROTOCOL_VERSION, WireMsg};
-
-const TIMEOUT: Duration = Duration::from_secs(5);
 
 fn cfg() -> TransportConfig {
     TransportConfig::default()
@@ -18,32 +16,9 @@ fn fast_cfg() -> TransportConfig {
     TransportConfig { keepalive: Duration::from_millis(50), timeout: Duration::from_millis(400) }
 }
 
-/// Wraps a session with an ordered event buffer so back-to-back messages
-/// are never dropped between assertions.
-struct Peer {
-    session: Session,
-    buffer: VecDeque<TransportEvent>,
-}
-
 impl Peer {
-    fn new(session: Session) -> Self {
-        Self { session, buffer: VecDeque::new() }
-    }
-
-    fn send(&self, msg: WireMsg) {
-        self.session.send(msg);
-    }
-
     fn next_event(&mut self, what: &str) -> TransportEvent {
-        let deadline = Instant::now() + TIMEOUT;
-        while Instant::now() < deadline {
-            self.buffer.extend(self.session.drain_events());
-            if let Some(event) = self.buffer.pop_front() {
-                return event;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        panic!("timed out waiting for {what}");
+        self.next_event_with(what, || {})
     }
 
     fn expect_connected(&mut self, what: &str) {
@@ -100,13 +75,10 @@ fn full_match_message_flow_over_loopback() {
     // Gameplay traffic: ordering within one direction must hold.
     let cells: Vec<u8> = (0..BOARD_CELL_COUNT).map(|i| (i % 9) as u8).collect();
     client.send(WireMsg::Board { cells: cells.clone() });
-    client.send(WireMsg::Active { piece: 2, rotation: 1, x: 4, y: 18 });
+    client.send(WireMsg::Active { kind: 2, rot: 1, x: 4, y: 18 });
     client.send(WireMsg::Score { points: 700, level: 1 });
     assert_eq!(host.expect_message("board"), WireMsg::Board { cells });
-    assert_eq!(
-        host.expect_message("active"),
-        WireMsg::Active { piece: 2, rotation: 1, x: 4, y: 18 }
-    );
+    assert_eq!(host.expect_message("active"), WireMsg::Active { kind: 2, rot: 1, x: 4, y: 18 });
     assert_eq!(host.expect_message("score"), WireMsg::Score { points: 700, level: 1 });
 
     host.send(WireMsg::Garbage { lines: 4 });

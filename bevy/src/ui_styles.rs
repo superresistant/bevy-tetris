@@ -47,3 +47,16 @@ pub fn caption_style(asset_server: &AssetServer) -> (TextFont, TextColor) {
 pub fn text_style(asset_server: &AssetServer, size: f32, color: Color) -> (TextFont, TextColor) {
     style(asset_server, FIRA_BOLD, size, color)
 }
+
+/// Full-screen root that centres its children in a column.
+pub fn screen_root(row_gap: f32) -> Node {
+    Node {
+        flex_direction: FlexDirection::Column,
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        width: Val::Percent(100.0),
+        height: Val::Percent(100.0),
+        row_gap: Val::Px(row_gap),
+        ..default()
+    }
+}

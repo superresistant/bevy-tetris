@@ -14,14 +14,10 @@ pub struct Score {
     pub points: u32,
     /// Running chain length minus one; `None` outside a chain.
     pub combo: Option<u32>,
-    pub back_to_back: bool,
 }
 
 #[derive(Resource, Default, PartialEq)]
 pub struct Level(pub u32);
-
-#[derive(Resource, Default, PartialEq)]
-pub struct LinesCleared(pub u32);
 
 /// All-time solo records; persisted flattened into `SaveData`.
 #[derive(Resource, Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
@@ -34,8 +30,7 @@ pub struct Records {
     pub most_tetrises: u32,
     /// Longest back-to-back chain of tetrises / T-spins in one game.
     pub best_chain: u32,
-    /// Fastest spawn-to-lock time of a line-clearing piece, in seconds
-    /// (engine ticks / 60; wall-clock before the rules engine).
+    /// Fastest spawn-to-lock time of a line-clearing piece, in seconds.
     pub fastest_line_clear: Option<f32>,
 }
 
@@ -80,7 +75,7 @@ pub struct ScoreText;
 pub struct LevelText;
 
 #[derive(Component)]
-pub struct ScoreLevelUI;
+pub struct ScoreLevelUi;
 
 pub fn track_run_stats(mut engine_events: MessageReader<EngineEvent>, mut stats: ResMut<RunStats>) {
     for EngineEvent(event) in engine_events.read() {
@@ -130,9 +125,6 @@ pub fn finish_run(
 }
 
 pub fn update_score_display(score: Res<Score>, mut query: Query<&mut Text, With<ScoreText>>) {
-    if !score.is_changed() {
-        return;
-    }
     for mut text in &mut query {
         text.0 = match score.combo {
             Some(combo @ 1..) => format!("Score: {} (Combo {combo}!)", score.points),
@@ -142,20 +134,18 @@ pub fn update_score_display(score: Res<Score>, mut query: Query<&mut Text, With<
 }
 
 pub fn update_level_display(level: Res<Level>, mut query: Query<&mut Text, With<LevelText>>) {
-    if level.is_changed() {
-        for mut text in &mut query {
-            text.0 = format!("Level: {}", level.0 + 1);
-        }
+    for mut text in &mut query {
+        text.0 = format!("Level: {}", level.0 + 1);
     }
 }
 
-pub fn show_score_level_ui(mut q: Query<&mut Visibility, With<ScoreLevelUI>>) {
+pub fn show_score_level_ui(mut q: Query<&mut Visibility, With<ScoreLevelUi>>) {
     for mut v in &mut q {
         *v = Visibility::Visible;
     }
 }
 
-pub fn hide_score_level_ui(mut q: Query<&mut Visibility, With<ScoreLevelUI>>) {
+pub fn hide_score_level_ui(mut q: Query<&mut Visibility, With<ScoreLevelUi>>) {
     for mut v in &mut q {
         *v = Visibility::Hidden;
     }
