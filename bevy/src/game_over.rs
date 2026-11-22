@@ -117,6 +117,11 @@ fn refresh_versus_outcome(
     }
 }
 
+/// Column widths; the solo table (label + 2 values) fits inside the 400 px
+/// playfield.
+const LABEL_WIDTH: f32 = 150.0;
+const VALUE_WIDTH: f32 = 110.0;
+
 fn cell(
     text: impl Into<String>,
     style: (TextFont, TextColor),
@@ -166,38 +171,22 @@ fn setup_game_over(
         .with_children(|root| {
             root.spawn((Text(title.into()), style(72.0, title_color), GameOverHeadline));
             root.spawn((Text(detail), style(26.0, COLOR_GOLD), GameOverDetail));
-            let table = (
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(8.0),
-                    padding: UiRect::axes(Val::Px(28.0), Val::Px(20.0)),
-                    border_radius: BorderRadius::all(Val::Px(10.0)),
-                    ..default()
-                },
-                BackgroundColor(Color::srgb(0.13, 0.13, 0.17)),
-            );
+            let table =
+                Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), ..default() };
             root.spawn(table).with_children(|table| {
                 if solo {
+                    let header = |text| {
+                        cell(
+                            text,
+                            style(16.0, COLOR_TEXT_SECONDARY),
+                            VALUE_WIDTH,
+                            JustifyContent::End,
+                        )
+                    };
                     table.spawn(Node::default()).with_children(|r| {
-                        r.spawn(cell(
-                            "",
-                            style(16.0, COLOR_TEXT_SECONDARY),
-                            170.0,
-                            JustifyContent::Start,
-                        ));
-                        r.spawn(cell(
-                            "THIS GAME",
-                            style(16.0, COLOR_TEXT_SECONDARY),
-                            140.0,
-                            JustifyContent::End,
-                        ));
-                        r.spawn(cell(
-                            "BEST",
-                            style(16.0, COLOR_TEXT_SECONDARY),
-                            140.0,
-                            JustifyContent::End,
-                        ));
-                        r.spawn(cell("", style(16.0, COLOR_GOLD), 70.0, JustifyContent::End));
+                        r.spawn(Node { width: Val::Px(LABEL_WIDTH), ..default() });
+                        r.spawn(header("THIS GAME"));
+                        r.spawn(header("BEST"));
                     });
                 }
                 for row in rows {
@@ -208,28 +197,20 @@ fn setup_game_over(
                             r.spawn(cell(
                                 row.label,
                                 style(24.0, COLOR_TEXT_SECONDARY),
-                                170.0,
+                                LABEL_WIDTH,
                                 JustifyContent::Start,
                             ));
                             r.spawn(cell(
                                 row.value,
                                 style(26.0, value_color),
-                                140.0,
+                                VALUE_WIDTH,
                                 JustifyContent::End,
                             ));
-                            if solo {
-                                let best = row.best.unwrap_or_default();
+                            if let Some(best) = row.best {
                                 r.spawn(cell(
                                     best,
                                     style(22.0, COLOR_TEXT_SECONDARY),
-                                    140.0,
-                                    JustifyContent::End,
-                                ));
-                                let badge = if row.new_record { "NEW!" } else { "" };
-                                r.spawn(cell(
-                                    badge,
-                                    style(18.0, COLOR_GOLD),
-                                    70.0,
+                                    VALUE_WIDTH,
                                     JustifyContent::End,
                                 ));
                             }
