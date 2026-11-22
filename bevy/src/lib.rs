@@ -49,7 +49,6 @@ pub fn build_app(headless: bool) -> App {
         } else {
             Some(Window {
                 title: "Bevy Tetris".to_string(),
-                // Bevy 0.17+: WindowResolution::new takes u32.
                 resolution: (game_config::WINDOW_WIDTH as u32, game_config::WINDOW_HEIGHT as u32)
                     .into(),
                 ..default()
@@ -58,8 +57,7 @@ pub fn build_app(headless: bool) -> App {
         ..default()
     };
 
-    // Since Bevy 0.18: `StatesPlugin` is part of `DefaultPlugins`; adding it
-    // explicitly panics with "plugin was already added in application".
+    // `DefaultPlugins` already includes `StatesPlugin`; adding it again panics.
     app.add_plugins(DefaultPlugins.set(window_plugin))
         .init_state::<AppState>()
         .init_resource::<HeldPiece>()
@@ -68,8 +66,7 @@ pub fn build_app(headless: bool) -> App {
         .init_resource::<Level>()
         .init_resource::<LinesCleared>();
 
-    // Persisted data is loaded synchronously so even the initial
-    // `OnEnter(MainMenu)` sees the real bindings and high score.
+    // Loaded before the first `OnEnter(MainMenu)`, which shows the records.
     let save_file = SaveFile::default_location();
     let saved = save_file.load();
     app.insert_resource(saved.key_bindings)

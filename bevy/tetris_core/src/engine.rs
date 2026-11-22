@@ -31,8 +31,7 @@ pub const MAX_PENDING_GARBAGE: u32 = 40;
 /// Garbage-hole RNG stream is derived from the game seed with this salt.
 const GARBAGE_SEED_SALT: u64 = 0x6A09_E667_F3BC_C908;
 
-/// Ticks between gravity steps: 60 at level 0, 3 fewer per level, floor 6
-/// (= the old 1.0 s - 0.05 s/level, floor 0.1 s).
+/// Ticks between gravity steps: 60 at level 0, 3 fewer per level, floor 6.
 pub fn gravity_ticks(level: u32) -> u32 {
     60u32.saturating_sub(level.saturating_mul(3)).max(6)
 }

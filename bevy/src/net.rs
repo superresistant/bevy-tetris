@@ -1,15 +1,11 @@
-//! Online 2-player (versus) networking.
+//! Online 2-player versus, mirror-board: each client simulates only its own
+//! board; the wire (`tetris_core::net`) carries the match seed, board
+//! snapshots, garbage, score and top-out. The opponent board is render-only,
+//! so latency never affects local play.
 //!
-//! Architecture: mirror-board versus. Each client simulates only its own
-//! board; the wire (see `tetris_core::net`) carries the match seed, compact
-//! board snapshots, garbage lines, score, and top-out. The opponent board is
-//! render-only, so latency never affects local gameplay.
-//!
-//! `transport` is Bevy-free (std TCP + threads) and integration-tested over
-//! loopback in `tests/net_transport.rs`. The ECS bridge pumps transport
-//! events into Bevy messages (`NetConnected`, `WireIn`, `NetDisconnected`)
-//! consumed by small focused systems; the bridge itself is integration-
-//! tested in `tests/versus_app.rs` against a real loopback peer.
+//! `transport` (Bevy-free TCP threads) is pumped into Bevy messages
+//! (`NetConnected`, `WireIn`, `NetDisconnected`) consumed by the systems
+//! below.
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;

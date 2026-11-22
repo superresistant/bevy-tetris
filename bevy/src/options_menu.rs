@@ -24,9 +24,7 @@ pub struct BindingAction(usize);
 type Getter = fn(&KeyBindings) -> KeyCode;
 type Setter = fn(&mut KeyBindings, KeyCode);
 
-/// Single source of truth for which `KeyBindings` fields the options menu
-/// exposes, in the order they are listed on screen. Adding a row here is
-/// the only edit needed beyond adding the matching field to `KeyBindings`.
+/// Rebindable `KeyBindings` fields, in on-screen order.
 const BINDINGS: &[(&str, Getter, Setter)] = &[
     ("Move Left", |b| b.move_left, |b, k| b.move_left = k),
     ("Move Right", |b| b.move_right, |b, k| b.move_right = k),

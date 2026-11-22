@@ -2,11 +2,9 @@ use crate::color::Color;
 use glam::Vec2;
 
 pub const GRID_WIDTH_CELLS: i32 = 10;
-/// Number of visible rows on the board.
 pub const VISIBLE_GRID_HEIGHT_CELLS: i32 = 20;
-/// Extra hidden rows above the visible playfield for piece spawn buffer.
+/// Spawn buffer above the visible board.
 pub const HIDDEN_ROWS: i32 = 2;
-/// Total rows in the playfield grid including hidden buffer rows.
 pub const GRID_HEIGHT_CELLS: i32 = VISIBLE_GRID_HEIGHT_CELLS + HIDDEN_ROWS;
 pub const CELL_SIZE: f32 = 40.0;
 
@@ -14,12 +12,7 @@ pub const GHOST_PIECE_COLOR: Color = Color::srgba(0.2, 0.7, 0.9, 0.3);
 pub const BACKGROUND_COLOR: Color = Color::srgb(0.1, 0.1, 0.15);
 pub const BORDER_COLOR: Color = Color::srgb(0.3, 0.3, 0.4);
 
-/// Block palette indexed by `PieceType::palette_index`.
-///
-/// Slot 0 is the empty/transparent slot, slots 1..=7 are tetrimino colours
-/// in the order I, J, L, O, S, T, Z, slot 8 is the versus-mode garbage
-/// block. `PieceType::color` reads from this array so the palette is the
-/// single source of truth.
+/// 0 = empty, 1..=7 = I J L O S T Z, 8 = garbage.
 pub const PALETTE: [Color; 9] = [
     Color::srgba(0.0, 0.0, 0.0, 0.0),
     Color::srgb(0.0, 1.0, 1.0),   // I
@@ -56,8 +49,7 @@ impl PieceType {
         *self as u8 + 1
     }
 
-    /// Inverse of the enum discriminant (0..=6). Used to decode pieces
-    /// received over the network.
+    /// Inverse of the enum discriminant (0..=6).
     pub fn from_index(index: u8) -> Option<PieceType> {
         Some(match index {
             0 => PieceType::I,

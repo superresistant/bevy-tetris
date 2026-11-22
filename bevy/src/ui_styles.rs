@@ -1,4 +1,4 @@
-//! Shared UI helpers: text styles, colours, layout thresholds.
+//! Shared text styles and UI colours.
 
 use bevy::prelude::*;
 

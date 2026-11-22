@@ -1,9 +1,5 @@
-//! Versus lobby: host / join screen for the online 2-player mode.
-//!
-//! Reached from the main menu with V (or via `--host` / `--join` CLI args).
-//! Hosting binds a TCP listener; joining connects to a typed address. Once
-//! the sockets shake hands, `net::drain_network` starts the match and moves
-//! both peers to `AppState::Playing`.
+//! Versus lobby: host / join screen, reached with V or `--host` / `--join`.
+//! After the handshake `net::handle_handshake` starts the match.
 
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};

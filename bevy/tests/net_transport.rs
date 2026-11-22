@@ -1,5 +1,4 @@
-//! Integration test: real TCP loopback exchange through the versus
-//! transport, covering the full match message flow without a Bevy app.
+//! Versus transport over real loopback TCP, without Bevy.
 
 use bevy_tetris::net::transport::{
     Session, TransportConfig, TransportEvent, start_client, start_host,
@@ -70,8 +69,7 @@ impl Peer {
 }
 
 fn connected_pair_with(config: TransportConfig) -> (Peer, Peer) {
-    // Port 0: the OS picks a free port; the bind happens synchronously so
-    // the returned address is immediately connectable.
+    // Port 0: OS-picked; bound synchronously, so connectable at once.
     let (host, addr) = start_host(0, config).expect("bind failed");
     let client = start_client(&format!("127.0.0.1:{}", addr.port()), 0, config);
     let mut host = Peer::new(host);
@@ -91,13 +89,11 @@ fn full_match_message_flow_over_loopback() {
     assert!(host.session.is_host);
     assert!(!client.session.is_host);
 
-    // Handshake.
     host.send(WireMsg::Hello { version: PROTOCOL_VERSION });
     client.send(WireMsg::Hello { version: PROTOCOL_VERSION });
     assert_eq!(client.expect_message("hello"), WireMsg::Hello { version: PROTOCOL_VERSION });
     assert_eq!(host.expect_message("hello"), WireMsg::Hello { version: PROTOCOL_VERSION });
 
-    // Match start.
     host.send(WireMsg::Start { seed: 1234 });
     assert_eq!(client.expect_message("start"), WireMsg::Start { seed: 1234 });
 

@@ -7,7 +7,7 @@ use crate::setup::{despawn_all, format_key};
 use crate::state::AppState;
 use crate::ui_styles::*;
 
-/// Root node of the main menu. Used for both teardown and layout queries.
+/// Root node of the main menu.
 #[derive(Component)]
 pub struct MainMenuUI;
 

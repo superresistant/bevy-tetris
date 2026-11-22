@@ -1,9 +1,4 @@
-//! Wire protocol for the 2-player versus mode.
-//!
-//! Engine-agnostic: pure encode/decode over byte buffers plus blocking
-//! `std::io` framing helpers. The transport (TCP threads) lives in the
-//! frontend crate; this module owns the message catalogue and the binary
-//! layout so it can be unit-tested without Bevy.
+//! Versus wire protocol: message catalogue, encode/decode, `std::io` framing.
 //!
 //! Frame layout: `u16` little-endian body length, then the body. A body is
 //! a 1-byte tag followed by a fixed-layout payload (little-endian integers).
@@ -20,7 +15,7 @@ pub const PROTOCOL_VERSION: u16 = 3;
 /// Number of cells in a full board snapshot (includes hidden rows).
 pub const BOARD_CELL_COUNT: usize = (GRID_WIDTH_CELLS * GRID_HEIGHT_CELLS) as usize;
 
-/// Largest legal frame body. Used to reject corrupt length prefixes early.
+/// Largest legal frame body; longer length prefixes are corrupt.
 pub const MAX_BODY_LEN: usize = 1 + BOARD_CELL_COUNT;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

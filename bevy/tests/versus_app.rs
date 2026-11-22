@@ -1,10 +1,6 @@
-//! App-level integration test of the versus networking state machine.
-//!
-//! Builds a minimal headless Bevy app containing only `NetPlugin` and the
-//! resources it touches, wires it to a real loopback TCP peer driven by the
-//! test, and asserts the full match lifecycle: handshake, match start,
-//! gameplay traffic, garbage caps, top-out/win, draw upgrade, rematch, and
-//! disconnect handling. No window, no assets, no rendering.
+//! Headless app with only `NetPlugin` against a raw loopback TCP peer:
+//! handshake, gameplay traffic, garbage caps, top-out, draw, rematch,
+//! forfeit, disconnect.
 
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;

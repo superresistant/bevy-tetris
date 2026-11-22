@@ -75,10 +75,7 @@ pub fn update_piece_previews(
     let board_w = GRID_WIDTH_CELLS as f32 * CELL_SIZE;
     let board_h = VISIBLE_GRID_HEIGHT_CELLS as f32 * CELL_SIZE;
     let top_y = board_h / 2.0 - 2.0 * CELL_SIZE;
-    // 2.5 cells of clearance from the playfield border. With the bounding-
-    // box centering above, an I tetromino preview spans 4 cells = 160 px
-    // around its anchor, so a 2.5-cell offset keeps the I inside the
-    // default 800 px-wide window with ~20 px of margin on each side.
+    // Keeps a centred I preview (4 cells) inside the 800 px window.
     let lateral_offset = 2.5 * CELL_SIZE;
 
     if let Some(piece_type) = held_piece.piece_type {

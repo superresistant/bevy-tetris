@@ -76,9 +76,7 @@ pub fn setup_game(
     }
     spawn_hint_label(&mut commands, &font, &lines[3], Val::Auto, Val::Px(10.0));
 
-    // Place score/level *below* the held-piece preview slot (which lives in
-    // the top-left corner in world space, roughly window y = 20..120 for an
-    // I-piece in hold) so the two HUD elements stop overlapping.
+    // Below the hold preview, which occupies the top-left corner.
     spawn_score_label(&mut commands, &font, "Score: 0", 150.0, ScoreText);
     spawn_score_label(&mut commands, &font, "Level: 1", 175.0, LevelText);
 }
@@ -143,7 +141,7 @@ pub fn format_key(key: KeyCode) -> String {
     debug.strip_prefix("Key").or_else(|| debug.strip_prefix("Arrow")).unwrap_or(&debug).to_string()
 }
 
-/// Debug assertion to ensure exactly one Camera2d entity exists
+/// Asserts exactly one `Camera2d`.
 pub fn check_single_camera(q: Query<Entity, With<Camera2d>>) {
     assert!(q.iter().count() == 1, "Found multiple Camera2d entities");
 }
@@ -191,8 +189,7 @@ pub fn game_reset_and_setup(
     spawn_piece_entities(&mut commands);
 }
 
-/// Generic system: despawn every entity carrying marker component `M`.
-/// Used by screen `OnExit` handlers and the input-hint clean-up.
+/// Despawns every entity with marker `M`.
 pub fn despawn_all<M: Component>(mut commands: Commands, query: Query<Entity, With<M>>) {
     for entity in &query {
         commands.entity(entity).despawn();

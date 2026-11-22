@@ -49,8 +49,6 @@ fn non_contiguous_clears_shift_remaining_rows_down() {
     assert_eq!(count, 2);
     assert_eq!(indices, vec![0, 2]);
 
-    // The survivor that was at (3, 1) should now sit at row 0 after both
-    // full rows below/above it cleared and the stack shifted down.
     assert!(field.is_cell_occupied(3, 0), "survivor block should have shifted to row 0");
     for x in 0..GRID_WIDTH_CELLS {
         if x != 3 {
