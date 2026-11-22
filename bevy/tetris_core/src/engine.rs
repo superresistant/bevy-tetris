@@ -19,8 +19,12 @@ pub const LOCK_DELAY_TICKS: u32 = 30;
 pub const MAX_LOCK_RESETS: u32 = 15;
 pub const DAS_TICKS: u32 = 8;
 pub const ARR_TICKS: u32 = 1;
-/// Soft drop: one cell every 3 ticks (20 cells/s), or gravity if faster.
-pub const SOFT_DROP_TICKS_PER_CELL: u32 = 3;
+/// Soft drop is fast far from the landing spot and slows down near it, so
+/// the player can stop at a height and slide the piece sideways.
+pub const SOFT_DROP_FAST_TICKS_PER_CELL: u32 = 1;
+pub const SOFT_DROP_SLOW_TICKS_PER_CELL: u32 = 4;
+/// Distance to the landing spot (cells) at or below which soft drop is slow.
+pub const SOFT_DROP_SLOW_ZONE: u32 = 4;
 pub const LINES_PER_LEVEL: u32 = 10;
 /// Cap on queued incoming garbage; more than a board's height is lethal anyway.
 pub const MAX_PENDING_GARBAGE: u32 = 40;
@@ -533,7 +537,12 @@ impl Game {
     fn fall(&mut self, soft: bool, events: &mut Vec<GameEvent>) {
         let Some(a) = self.active else { return };
         let period = if soft {
-            gravity_ticks(self.level).min(SOFT_DROP_TICKS_PER_CELL)
+            let soft_period = if self.drop_distance(&a) > SOFT_DROP_SLOW_ZONE {
+                SOFT_DROP_FAST_TICKS_PER_CELL
+            } else {
+                SOFT_DROP_SLOW_TICKS_PER_CELL
+            };
+            gravity_ticks(self.level).min(soft_period)
         } else {
             gravity_ticks(self.level)
         };
@@ -917,14 +926,31 @@ mod tests {
     }
 
     #[test]
-    fn soft_drop_moves_one_cell_per_three_ticks_and_scores() {
+    fn soft_drop_is_fast_far_from_landing_and_slow_near_it() {
         let mut g = with_piece(O);
-        let y = g.active().unwrap().y;
-        for _ in 0..6 {
-            g.step(InputFrame(InputFrame::SOFT_DROP));
+        let soft = InputFrame(InputFrame::SOFT_DROP);
+        let landing = g.ghost_y().unwrap();
+        let far = g.active().unwrap().y - landing;
+        assert!(far > SOFT_DROP_SLOW_ZONE as i32 + 2);
+        for _ in 0..far - SOFT_DROP_SLOW_ZONE as i32 {
+            g.step(soft);
         }
-        assert_eq!(g.active().unwrap().y, y - 2);
-        assert_eq!(g.score(), 2);
+        assert_eq!(
+            g.active().unwrap().y - landing,
+            SOFT_DROP_SLOW_ZONE as i32,
+            "one cell per tick while far"
+        );
+        for _ in 0..SOFT_DROP_SLOW_TICKS_PER_CELL - 1 {
+            g.step(soft);
+        }
+        assert_eq!(
+            g.active().unwrap().y - landing,
+            SOFT_DROP_SLOW_ZONE as i32,
+            "slow near landing"
+        );
+        g.step(soft);
+        assert_eq!(g.active().unwrap().y - landing, SOFT_DROP_SLOW_ZONE as i32 - 1);
+        assert_eq!(g.score(), (far - SOFT_DROP_SLOW_ZONE as i32 + 1) as u32);
     }
 
     #[test]
