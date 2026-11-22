@@ -1495,7 +1495,7 @@ dependencies = [
 
 [[package]]
 name = "bevy_tetris"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "bevy",
  "directories",
@@ -4747,7 +4747,7 @@ checksum = "55937e1799185b12863d447f42597ed69d9928686b8d88a1df17376a097d8369"
 
 [[package]]
 name = "tetris_core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde_json",
 ]

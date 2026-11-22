@@ -2,6 +2,7 @@
 !.gitignore
 !AGENTS.md
 !README.md
+!LICENSE
 HANDOFF.md
 !bevy/
 !bevy/**
@@ -22,3 +23,4 @@ odin/HANDOFF.md
 !.github/workflows/
 !.github/workflows/*
 .pi/
+*gg-sans*

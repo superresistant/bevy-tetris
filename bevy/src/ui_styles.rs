@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 pub const FIRA_BOLD: &str = "fonts/FiraSans-Bold.ttf";
-const GG_REGULAR: &str = "fonts/gg-sans-Regular.ttf";
+const FIRA_REGULAR: &str = "fonts/FiraSans-Regular.ttf";
 
 pub const COLOR_TEXT_PRIMARY: Color = Color::srgb(0.95, 0.95, 0.95);
 pub const COLOR_TEXT_SECONDARY: Color = Color::srgb(0.7, 0.7, 0.7);
@@ -37,11 +37,11 @@ pub fn subtitle_style(asset_server: &AssetServer) -> (TextFont, TextColor) {
 }
 
 pub fn body_style(asset_server: &AssetServer) -> (TextFont, TextColor) {
-    style(asset_server, GG_REGULAR, 24.0, COLOR_TEXT_PRIMARY)
+    style(asset_server, FIRA_REGULAR, 24.0, COLOR_TEXT_PRIMARY)
 }
 
 pub fn caption_style(asset_server: &AssetServer) -> (TextFont, TextColor) {
-    style(asset_server, GG_REGULAR, 16.0, COLOR_TEXT_SECONDARY)
+    style(asset_server, FIRA_REGULAR, 16.0, COLOR_TEXT_SECONDARY)
 }
 
 pub fn text_style(asset_server: &AssetServer, size: f32, color: Color) -> (TextFont, TextColor) {

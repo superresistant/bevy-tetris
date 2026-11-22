@@ -145,14 +145,13 @@ cargo run                    # debug, native window
 cargo run --release          # release
 cargo run --features dynamic # link against bevy_dylib (faster incremental)
 
-cargo test                   # all tests (tests/ + tetris_core)
+cargo test --workspace       # all tests (tests/ + tetris_core)
 cargo clippy --all-targets   # warnings-free
 cargo fmt --all              # rustfmt.toml: use_small_heuristics = Max
 ```
 
-Build prerequisites on Linux: `libasound2-dev`, `libudev-dev`,
-`libwayland-dev`, `libxkbcommon-dev`, `libgl-dev`, plus a working
-`pkg-config` and the usual `build-essential` toolchain.
+Build prerequisites on Linux: `pkg-config`, `libwayland-dev`,
+`libxkbcommon-dev` and the usual `build-essential` toolchain.
 
 ## Persistence
 

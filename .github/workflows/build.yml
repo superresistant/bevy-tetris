@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Optional tag to publish (e.g. v0.4.0). Leave blank to just build."
+        description: "Optional tag to publish (e.g. v1.1.0). Leave blank to just build."
         required: false
 
 defaults:
@@ -17,10 +17,6 @@ defaults:
 
 env:
   CARGO_TERM_COLOR: always
-  # Opt in early to Node 24 for JS-based actions ahead of the
-  # 2026-06-16 GitHub Actions default flip
-  # (https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/).
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
 jobs:
   build:
@@ -30,7 +26,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          # Oldest supported runner: the binary then runs on older glibc too.
+          - os: ubuntu-22.04
             label: linux
             bin: bevy_tetris
             archive: bevy-tetris-linux.tar.gz
@@ -43,11 +40,11 @@ jobs:
       - uses: actions/checkout@v6
 
       - name: Install Linux dependencies
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.label == 'linux'
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev
+            pkg-config libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -58,16 +55,20 @@ jobs:
 
       - name: Build release
         run: cargo build --release
+        env:
+          # No VC++ runtime needed on Windows.
+          RUSTFLAGS: ${{ matrix.label == 'windows' && '-C target-feature=+crt-static' || '' }}
 
       - name: Test
-        run: cargo test --all-targets
+        run: cargo test --workspace --all-targets
 
       - name: Package (linux)
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.label == 'linux'
         run: |
           mkdir -p dist/bevy-tetris/assets/fonts
           cp target/release/${{ matrix.bin }} dist/bevy-tetris/
-          cp assets/fonts/*.ttf dist/bevy-tetris/assets/fonts/
+          cp assets/fonts/* dist/bevy-tetris/assets/fonts/
+          cp ../LICENSE dist/bevy-tetris/
           tar -C dist -czf ${{ matrix.archive }} bevy-tetris
 
       - name: Package (windows)
@@ -76,7 +77,8 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path dist/bevy-tetris/assets/fonts -Force | Out-Null
           Copy-Item target/release/${{ matrix.bin }} dist/bevy-tetris/
-          Copy-Item assets/fonts/*.ttf dist/bevy-tetris/assets/fonts/
+          Copy-Item assets/fonts/* dist/bevy-tetris/assets/fonts/
+          Copy-Item ../LICENSE dist/bevy-tetris/
           Compress-Archive -Path dist/bevy-tetris -DestinationPath ${{ matrix.archive }} -Force
 
       - uses: actions/upload-artifact@v7
@@ -101,3 +103,5 @@ jobs:
           tag_name: ${{ github.event.inputs.tag_name }}
           name: bevy-tetris ${{ github.event.inputs.tag_name }}
           files: dist/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true
