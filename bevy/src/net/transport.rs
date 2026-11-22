@@ -12,9 +12,10 @@ use tetris_core::net::{WireMsg, decode_frame, write_msg};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const ACCEPT_POLL: Duration = Duration::from_millis(50);
-/// Refused connections retry briefly: covers joining a host that is
-/// still starting up (e.g. both instances launched simultaneously).
-const CONNECT_RETRIES: u32 = 8;
+/// Refused connections retry for a while: covers joining a host that is
+/// still starting up (e.g. both instances launched simultaneously). A time
+/// window, not a count: Windows takes ~2 s to report each refusal.
+const CONNECT_RETRY_WINDOW: Duration = Duration::from_secs(3);
 const CONNECT_RETRY_DELAY: Duration = Duration::from_millis(400);
 
 /// Keepalive/timeout tuning. Defaults suit interactive play; tests use
@@ -303,21 +304,23 @@ pub fn start_client(addr_text: &str, default_port: u16, config: TransportConfig)
             )));
             return;
         };
-        let mut attempt = 0;
+        let started = Instant::now();
         loop {
             if ch.cancel.load(Ordering::SeqCst) {
                 return;
             }
             match TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT) {
+                // An attempt in flight when the session was cancelled may
+                // still connect; drop it.
+                Ok(_) if ch.cancel.load(Ordering::SeqCst) => return,
                 Ok(stream) => {
                     run_connection(stream, ch);
                     return;
                 }
                 Err(e)
                     if e.kind() == std::io::ErrorKind::ConnectionRefused
-                        && attempt < CONNECT_RETRIES =>
+                        && started.elapsed() < CONNECT_RETRY_WINDOW =>
                 {
-                    attempt += 1;
                     thread::sleep(CONNECT_RETRY_DELAY);
                 }
                 Err(e) => {

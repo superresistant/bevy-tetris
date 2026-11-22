@@ -118,7 +118,7 @@ fn silent_peer_times_out() {
     // simulates a peer that connects and goes silent, or a port scanner.
     let (host, addr) = start_host(0, fast_cfg()).expect("bind failed");
     let mut host = Peer::new(host);
-    let _silent = std::net::TcpStream::connect(addr).expect("connect failed");
+    let _silent = std::net::TcpStream::connect(("127.0.0.1", addr.port())).expect("connect failed");
     host.expect_connected("host accept");
     let reason = host.expect_disconnected("silent peer timeout");
     assert!(reason.contains("timed out"), "unexpected reason: {reason}");
@@ -133,7 +133,7 @@ fn peer_that_speaks_then_goes_silent_times_out() {
     use std::io::Write;
     let (host, addr) = start_host(0, fast_cfg()).expect("bind failed");
     let mut host = Peer::new(host);
-    let mut raw = std::net::TcpStream::connect(addr).expect("connect failed");
+    let mut raw = std::net::TcpStream::connect(("127.0.0.1", addr.port())).expect("connect failed");
     host.expect_connected("host accept");
 
     std::thread::sleep(Duration::from_millis(200)); // over half the timeout
@@ -155,8 +155,9 @@ fn peer_that_speaks_then_goes_silent_times_out() {
 #[test]
 fn cancelled_connect_does_not_complete_later() {
     // Reserve a port with no listener: the client enters its refusal-retry
-    // loop. Cancel it, then start listening; the cancelled attempt must not
-    // come through.
+    // loop. Cancel it, then start listening; the cancelled session must not
+    // connect. (On Windows an attempt already in flight may reach the new
+    // listener at TCP level; the client must drop it unused.)
     let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let port = probe.local_addr().unwrap().port();
     drop(probe);
@@ -170,10 +171,18 @@ fn cancelled_connect_does_not_complete_later() {
     // Wait past at least two retry intervals.
     std::thread::sleep(Duration::from_millis(1000));
     match listener.accept() {
-        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {} // good: nobody connected
-        Ok(_) => panic!("cancelled client still connected"),
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+        Ok((mut stream, _)) => {
+            use std::io::Read;
+            stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            let mut buf = [0u8; 64];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            assert_eq!(n, 0, "cancelled client sent data");
+        }
         Err(e) => panic!("unexpected accept error: {e}"),
     }
+    let events = client.drain_events();
+    assert!(!events.iter().any(|e| matches!(e, TransportEvent::Connected)), "got {events:?}");
 }
 
 #[test]

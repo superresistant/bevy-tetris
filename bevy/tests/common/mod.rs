@@ -5,7 +5,8 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 use tetris_core::net::WireMsg;
 
-pub const TIMEOUT: Duration = Duration::from_secs(5);
+/// Covers the client's 3 s refusal-retry window plus a slow refusal on Windows.
+pub const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Wraps a session with an ordered event buffer so back-to-back messages
 /// are never dropped between assertions.
